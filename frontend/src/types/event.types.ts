@@ -13,10 +13,6 @@ export interface LocationDto {
 export interface EventOrganizer {
   id: number;
   username: string;
-  email: string;
-  phoneNumber?: string | null;
-  role: string;
-  createdAt: string;
 }
 
 export interface Event {
@@ -25,10 +21,12 @@ export interface Event {
   description: string;
   createdAt: string;
   date: string;
-  thumbnailUrl?: string;
+  thumbnailUrl?: string | null;
   organizer: EventOrganizer;
   categories: CategoryDto[];
   location: LocationDto;
+  minPrice?: number | null;
+  availableTickets?: number;
 }
 
 export interface EventRequest {

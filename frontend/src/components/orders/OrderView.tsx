@@ -68,7 +68,7 @@ export default function OrderView({ order: initialOrder }: OrderViewProps) {
         </span>
       </div>
 
-      {order.status === "DRAFT" && (
+      {order.status === "DRAFT" && order.expiresAt && (
         <p className="text-sm text-gray-600 mb-4">
           This order expires at {formatDate(order.expiresAt)}. Confirm before
           then to secure your tickets.
