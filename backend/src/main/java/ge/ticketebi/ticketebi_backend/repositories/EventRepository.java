@@ -1,6 +1,7 @@
 package ge.ticketebi.ticketebi_backend.repositories;
 
 import ge.ticketebi.ticketebi_backend.domain.entities.EventEntity;
+import ge.ticketebi.ticketebi_backend.domain.entities.LocationEntity;
 import ge.ticketebi.ticketebi_backend.domain.entities.User;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
@@ -19,10 +20,23 @@ public interface EventRepository extends JpaRepository<EventEntity, Long> {
 
     Optional<EventEntity> findByIdAndDeletedFalse(Long id);
 
+    @Query("SELECT e FROM EventEntity e " +
+            "LEFT JOIN FETCH e.categories " +
+            "LEFT JOIN FETCH e.location " +
+            "LEFT JOIN FETCH e.organizer " +
+            "WHERE e.id = :id AND e.deleted = false")
+    Optional<EventEntity> findByIdWithDetails(@Param("id") Long id);
+
     @Query("SELECT DISTINCT e FROM EventEntity e " +
             "LEFT JOIN FETCH e.categories " +
             "LEFT JOIN FETCH e.location " +
             "LEFT JOIN FETCH e.organizer " +
             "WHERE e.deleted = false AND e.organizer = :organizer")
     List<EventEntity> findByOrganizerWithDetails(@Param("organizer") User organizer);
+
+    boolean existsByLocation(LocationEntity location);
+
+    long countByLocationAndIdNot(LocationEntity location, Long eventId);
+
+    boolean existsByOrganizerAndDeletedFalse(User organizer);
 }

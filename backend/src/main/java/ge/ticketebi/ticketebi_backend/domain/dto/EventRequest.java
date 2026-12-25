@@ -26,10 +26,12 @@ public class EventRequest {
     @NotBlank(message = "Description must not be blank")
     private String description;
 
+    @NotNull(message = "Event date is required")
     @FutureOrPresent(message = "Event date must be in the present or future")
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm")
     private LocalDateTime date;
 
+    @Valid
     private Set<CategoryDto> categories = new HashSet<>();
 
     @NotNull(message = "Location is required")

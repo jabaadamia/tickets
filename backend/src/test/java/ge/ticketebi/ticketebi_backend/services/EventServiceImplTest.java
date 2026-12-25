@@ -10,6 +10,7 @@ import ge.ticketebi.ticketebi_backend.mappers.ReqResMapper;
 import ge.ticketebi.ticketebi_backend.repositories.CategoryRepository;
 import ge.ticketebi.ticketebi_backend.repositories.EventRepository;
 import ge.ticketebi.ticketebi_backend.repositories.LocationRepository;
+import ge.ticketebi.ticketebi_backend.repositories.TicketTypeRepository;
 import ge.ticketebi.ticketebi_backend.services.impl.EventServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,6 +41,7 @@ public class EventServiceImplTest {
     @Mock private EventRepository eventRepository;
     @Mock private CategoryRepository categoryRepository;
     @Mock private LocationRepository locationRepository;
+    @Mock private TicketTypeRepository ticketTypeRepository;
     @Mock private ReqResMapper<EventEntity, EventRequest, EventResponse> eventMapper;
     @Mock private Mapper<LocationEntity, LocationDto> locationMapper;
 
@@ -159,20 +161,20 @@ public class EventServiceImplTest {
 
     @Test
     void getEventById_shouldReturnMappedEntity_whenFound() {
-        when(eventRepository.findByIdAndDeletedFalse(eventEntity.getId()))
+        when(eventRepository.findByIdWithDetails(eventEntity.getId()))
                 .thenReturn(Optional.of(eventEntity));
         when(eventMapper.toResponseDto(eventEntity)).thenReturn(eventResponse);
 
         EventResponse result = eventService.getEventById(eventEntity.getId());
 
         assertThat(result.getId()).isEqualTo(eventResponse.getId());
-        verify(eventRepository).findByIdAndDeletedFalse(eventEntity.getId());
+        verify(eventRepository).findByIdWithDetails(eventEntity.getId());
         verify(eventMapper).toResponseDto(eventEntity);
     }
 
     @Test
     void getEventById_shouldThrow_whenNotFound() {
-        when(eventRepository.findByIdAndDeletedFalse(eventEntity.getId() + 10))
+        when(eventRepository.findByIdWithDetails(eventEntity.getId() + 10))
                 .thenReturn(Optional.empty());
 
         assertThatThrownBy(() -> eventService.getEventById(eventEntity.getId() + 10))
@@ -432,8 +434,12 @@ public class EventServiceImplTest {
         organizer.setRole(Role.ORGANIZER);
         eventEntity.setOrganizer(organizer);
 
+        byte[] validPng = new byte[]{
+                (byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A,
+                0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52
+        };
         MockMultipartFile file = new MockMultipartFile(
-                "file", "test.png", "image/png", "dummy".getBytes());
+                "file", "../../evil.html", "image/png", validPng);
 
         when(eventRepository.findByIdAndDeletedFalse(eventEntity.getId()))
                 .thenReturn(Optional.of(eventEntity));
@@ -446,12 +452,88 @@ public class EventServiceImplTest {
 
             MessageResponse result = eventService.uploadThumbnail(eventEntity.getId(), file, organizer);
 
-            assertThat(result.getMessage()).contains("/events/" + eventEntity.getId() + "/");
-            assertThat(eventEntity.getThumbnailUrl()).contains("/events/" + eventEntity.getId() + "/");
+            assertThat(result.getMessage()).startsWith("/events/" + eventEntity.getId() + "/");
+            assertThat(result.getMessage()).endsWith(".png");
+            assertThat(result.getMessage()).doesNotContain("..");
+            assertThat(result.getMessage()).doesNotContain("evil");
+            assertThat(eventEntity.getThumbnailUrl()).isEqualTo(result.getMessage());
 
             verify(eventRepository).findByIdAndDeletedFalse(eventEntity.getId());
             verify(eventRepository).save(eventEntity);
         }
+    }
+
+    @Test
+    void uploadThumbnail_shouldRejectSvgOrNonImageContent() {
+        User organizer = new User();
+        organizer.setId(1L);
+        organizer.setRole(Role.ORGANIZER);
+        eventEntity.setOrganizer(organizer);
+
+        MockMultipartFile svgFile = new MockMultipartFile(
+                "file", "xss.svg", "image/svg+xml", "<svg onload=alert(1)>".getBytes());
+
+        when(eventRepository.findByIdAndDeletedFalse(eventEntity.getId()))
+                .thenReturn(Optional.of(eventEntity));
+
+        assertThatThrownBy(() -> eventService.uploadThumbnail(eventEntity.getId(), svgFile, organizer))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("JPEG, PNG, and WebP");
+
+        verify(eventRepository, never()).save(any());
+    }
+
+    @Test
+    void uploadThumbnail_shouldRejectSpoofedContentTypeWithInvalidMagicBytes() {
+        User organizer = new User();
+        organizer.setId(1L);
+        organizer.setRole(Role.ORGANIZER);
+        eventEntity.setOrganizer(organizer);
+
+        MockMultipartFile fakePng = new MockMultipartFile(
+                "file", "fake.png", "image/png", "<html>not really a png</html>".getBytes());
+
+        when(eventRepository.findByIdAndDeletedFalse(eventEntity.getId()))
+                .thenReturn(Optional.of(eventEntity));
+
+        assertThatThrownBy(() -> eventService.uploadThumbnail(eventEntity.getId(), fakePng, organizer))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("Invalid image file content");
+
+        verify(eventRepository, never()).save(any());
+    }
+
+    @Test
+    void updateEvent_shouldNotMutateSharedLocation_whenUsedByOtherEvents() {
+        User organizer = new User();
+        organizer.setId(1L);
+        organizer.setRole(Role.ORGANIZER);
+        eventEntity.setOrganizer(organizer);
+
+        LocationDto modifiedLocDto = LocationDto.builder()
+                .name("Tbilisi Concert Hall")
+                .address("Hacked Address")
+                .city("Other City")
+                .latitude(0.0)
+                .longitude(0.0)
+                .build();
+
+        EventUpdateRequest updateRequest = EventUpdateRequest.builder()
+                .location(modifiedLocDto)
+                .build();
+
+        when(eventRepository.findByIdAndDeletedFalse(eventEntity.getId()))
+                .thenReturn(Optional.of(eventEntity));
+        when(locationRepository.findByName("Tbilisi Concert Hall")).thenReturn(Optional.of(locationEntity));
+        when(eventRepository.countByLocationAndIdNot(locationEntity, eventEntity.getId())).thenReturn(2L);
+        when(eventRepository.save(eventEntity)).thenReturn(eventEntity);
+        when(eventMapper.toResponseDto(eventEntity)).thenReturn(eventResponse);
+
+        eventService.updateEvent(eventEntity.getId(), updateRequest, organizer);
+
+        assertThat(locationEntity.getAddress()).isEqualTo("Rustaveli Ave 1");
+        assertThat(locationEntity.getCity()).isEqualTo("Tbilisi");
+        verify(locationRepository, never()).save(any());
     }
 
 

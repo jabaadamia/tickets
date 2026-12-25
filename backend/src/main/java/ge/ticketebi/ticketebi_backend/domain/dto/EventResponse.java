@@ -5,6 +5,7 @@ import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.Set;
@@ -25,11 +26,16 @@ public class EventResponse {
 
     private LocalDateTime date;
 
-    private UserDto organizer;
+    private OrganizerSummaryDto organizer;
 
+    @Builder.Default
     private Set<CategoryDto> categories = new HashSet<>();
 
     private LocationDto location;
 
     private String thumbnailUrl;
+
+    private BigDecimal minPrice;
+
+    private Integer availableTickets;
 }

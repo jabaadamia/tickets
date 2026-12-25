@@ -3,6 +3,7 @@ package ge.ticketebi.ticketebi_backend.mappers.impl;
 import ge.ticketebi.ticketebi_backend.domain.dto.CategoryDto;
 import ge.ticketebi.ticketebi_backend.domain.dto.EventRequest;
 import ge.ticketebi.ticketebi_backend.domain.dto.EventResponse;
+import ge.ticketebi.ticketebi_backend.domain.dto.OrganizerSummaryDto;
 import ge.ticketebi.ticketebi_backend.domain.entities.CategoryEntity;
 import ge.ticketebi.ticketebi_backend.domain.entities.EventEntity;
 import ge.ticketebi.ticketebi_backend.mappers.ReqResMapper;
@@ -17,7 +18,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 public class EventMapperImpl implements ReqResMapper<EventEntity, EventRequest, EventResponse> {
 
-    private final UserMapperImpl userMapper;
     private final LocationMapperImpl locationMapper;
     private final CategoryMapperImpl categoryMapper;
 
@@ -28,7 +28,9 @@ public class EventMapperImpl implements ReqResMapper<EventEntity, EventRequest, 
         eventEntity.setDescription(eventRequest.getDescription());
         eventEntity.setDate(eventRequest.getDate());
 
-        Set<CategoryEntity> categories = eventRequest.getCategories().stream()
+        Set<CategoryEntity> categories = eventRequest.getCategories() == null
+                ? new HashSet<>()
+                : eventRequest.getCategories().stream()
                 .map(categoryMapper::mapFrom)
                 .collect(Collectors.toSet());
         eventEntity.setCategories(categories);
@@ -45,9 +47,16 @@ public class EventMapperImpl implements ReqResMapper<EventEntity, EventRequest, 
         eventResponse.setDescription(eventEntity.getDescription());
         eventResponse.setCreatedAt(eventEntity.getCreatedAt());
         eventResponse.setDate(eventEntity.getDate());
-        eventResponse.setOrganizer(userMapper.mapTo(eventEntity.getOrganizer()));
+        if (eventEntity.getOrganizer() != null) {
+            eventResponse.setOrganizer(OrganizerSummaryDto.builder()
+                    .id(eventEntity.getOrganizer().getId())
+                    .username(eventEntity.getOrganizer().getUsername())
+                    .build());
+        }
 
-        Set<CategoryDto> categories = eventEntity.getCategories()
+        Set<CategoryDto> categories = eventEntity.getCategories() == null
+                ? new HashSet<>()
+                : eventEntity.getCategories()
                 .stream()
                 .map(categoryMapper::mapTo)
                 .collect(Collectors.toSet());

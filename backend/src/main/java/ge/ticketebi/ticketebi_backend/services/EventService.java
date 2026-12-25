@@ -7,11 +7,13 @@ import ge.ticketebi.ticketebi_backend.domain.dto.MessageResponse;
 import ge.ticketebi.ticketebi_backend.domain.entities.User;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 public interface EventService {
     EventResponse createEvent(EventRequest eventCreateRequest, User organizer);
     List<EventResponse> getEvents();
+    List<EventResponse> getEvents(String query, String category, String city, LocalDateTime from, LocalDateTime to, String sort);
     List<EventResponse> myEvents(User organizer);
     EventResponse getEventById(Long id);
     MessageResponse deleteEvent(Long id, User organizer);

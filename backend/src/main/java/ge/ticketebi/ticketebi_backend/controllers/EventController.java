@@ -6,6 +6,7 @@ import ge.ticketebi.ticketebi_backend.services.EventService;
 import ge.ticketebi.ticketebi_backend.services.TicketTypeService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
@@ -13,10 +14,11 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.time.LocalDateTime;
 import java.util.List;
 
 @RestController
-@RequestMapping("api/events")
+@RequestMapping("/api/events")
 @RequiredArgsConstructor
 public class EventController {
 
@@ -34,8 +36,15 @@ public class EventController {
     }
 
     @GetMapping
-    public ResponseEntity<List<EventResponse>> getEvents() {
-        List<EventResponse> events = eventService.getEvents();
+    public ResponseEntity<List<EventResponse>> getEvents(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) String category,
+            @RequestParam(required = false) String city,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime to,
+            @RequestParam(required = false) String sort
+    ) {
+        List<EventResponse> events = eventService.getEvents(q, category, city, from, to, sort);
         return ResponseEntity.ok(events);
     }
 
