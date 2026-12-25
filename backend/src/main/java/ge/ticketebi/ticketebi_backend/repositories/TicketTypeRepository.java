@@ -24,7 +24,9 @@ public interface TicketTypeRepository extends JpaRepository<TicketTypeEntity, Lo
     );
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
-    @Query("select tt from TicketTypeEntity tt where tt.id in :ids")
+    @Query("select tt from TicketTypeEntity tt where tt.id in :ids order by tt.id asc")
     List<TicketTypeEntity> findAllByIdInForUpdate(@Param("ids") Collection<Long> ids);
+
+    List<TicketTypeEntity> findByEventIdIn(Collection<Long> eventIds);
 
 }

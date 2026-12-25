@@ -11,6 +11,7 @@ import ge.ticketebi.ticketebi_backend.repositories.OrderRepository;
 import ge.ticketebi.ticketebi_backend.repositories.TicketRepository;
 import ge.ticketebi.ticketebi_backend.repositories.TicketTypeRepository;
 import ge.ticketebi.ticketebi_backend.security.qr.QrTokenService;
+import ge.ticketebi.ticketebi_backend.services.impl.OrderExpirationService;
 import ge.ticketebi.ticketebi_backend.services.impl.OrderServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -40,6 +41,7 @@ class OrderServiceImplTest {
     @Mock private TicketTypeRepository ticketTypeRepository;
     @Mock private QrTokenService qrTokenService;
     @Mock private ApplicationEventPublisher eventPublisher;
+    @Mock private OrderExpirationService orderExpirationService;
     @Spy private OrderMapperImpl orderMapper = new OrderMapperImpl();
 
     @InjectMocks private OrderServiceImpl orderService;
@@ -90,8 +92,6 @@ class OrderServiceImplTest {
                 ))
                 .build();
 
-        when(orderRepository.findByStatusAndExpiresAtBefore(eq(OrderStatus.DRAFT), any(LocalDateTime.class)))
-                .thenReturn(List.of());
         when(ticketTypeRepository.findAllByIdInForUpdate(List.of(ticketType.getId())))
                 .thenReturn(List.of(ticketType));
         when(orderRepository.save(any(OrderEntity.class))).thenAnswer(invocation -> {
@@ -105,13 +105,46 @@ class OrderServiceImplTest {
         assertThat(response.getId()).isEqualTo(500L);
         assertThat(response.getStatus()).isEqualTo(OrderStatus.DRAFT);
         assertThat(response.getContactEmail()).isEqualTo("buyer@mail.com");
+        assertThat(response.getEventId()).isEqualTo(event.getId());
+        assertThat(response.getEventTitle()).isEqualTo(event.getTitle());
         assertThat(response.getItems()).hasSize(1);
         assertThat(response.getItems().getFirst().getQuantity()).isEqualTo(3);
         assertThat(response.getSubTotalAmount()).isEqualByComparingTo("45.00");
         assertThat(response.getTotalAmount()).isEqualByComparingTo("45.00");
         assertThat(response.getExpiresAt()).isNotNull();
         assertThat(ticketType.getQuantityReserved()).isEqualTo(3);
+        verify(orderExpirationService).expireDraftOrders();
         verify(ticketTypeRepository).saveAll(anyCollection());
+    }
+
+    @Test
+    void createDraftOrder_shouldThrow_whenEventIsDeleted() {
+        event.setDeleted(true);
+        CreateOrderRequest request = CreateOrderRequest.builder()
+                .items(List.of(CreateOrderItemRequest.builder().ticketTypeId(ticketType.getId()).quantity(1).build()))
+                .build();
+
+        when(ticketTypeRepository.findAllByIdInForUpdate(List.of(ticketType.getId())))
+                .thenReturn(List.of(ticketType));
+
+        assertThatThrownBy(() -> orderService.createDraftOrder(request, user))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("no longer available");
+    }
+
+    @Test
+    void createDraftOrder_shouldThrow_whenEventIsInThePast() {
+        event.setDate(LocalDateTime.now().minusHours(2));
+        CreateOrderRequest request = CreateOrderRequest.builder()
+                .items(List.of(CreateOrderItemRequest.builder().ticketTypeId(ticketType.getId()).quantity(1).build()))
+                .build();
+
+        when(ticketTypeRepository.findAllByIdInForUpdate(List.of(ticketType.getId())))
+                .thenReturn(List.of(ticketType));
+
+        assertThatThrownBy(() -> orderService.createDraftOrder(request, user))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("past event");
     }
 
     @Test
@@ -120,8 +153,6 @@ class OrderServiceImplTest {
                 .items(List.of(CreateOrderItemRequest.builder().ticketTypeId(9999L).quantity(1).build()))
                 .build();
 
-        when(orderRepository.findByStatusAndExpiresAtBefore(eq(OrderStatus.DRAFT), any(LocalDateTime.class)))
-                .thenReturn(List.of());
         when(ticketTypeRepository.findAllByIdInForUpdate(List.of(9999L))).thenReturn(List.of());
 
         assertThatThrownBy(() -> orderService.createDraftOrder(request, user))
@@ -159,8 +190,6 @@ class OrderServiceImplTest {
                 ))
                 .build();
 
-        when(orderRepository.findByStatusAndExpiresAtBefore(eq(OrderStatus.DRAFT), any(LocalDateTime.class)))
-                .thenReturn(List.of());
         when(ticketTypeRepository.findAllByIdInForUpdate(List.of(ticketType.getId(), secondType.getId())))
                 .thenReturn(List.of(ticketType, secondType));
 
@@ -194,9 +223,7 @@ class OrderServiceImplTest {
                 .build();
         orderItem.setOrder(order);
 
-        when(orderRepository.findByStatusAndExpiresAtBefore(eq(OrderStatus.DRAFT), any(LocalDateTime.class)))
-                .thenReturn(List.of());
-        when(orderRepository.findByIdAndUser(order.getId(), user)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdAndUserForUpdate(order.getId(), user)).thenReturn(Optional.of(order));
         when(ticketTypeRepository.findAllByIdInForUpdate(List.of(ticketType.getId())))
                 .thenReturn(List.of(ticketType));
         when(qrTokenService.generateForTicket(any(TicketEntity.class))).thenReturn("qr-1", "qr-2");
@@ -206,6 +233,7 @@ class OrderServiceImplTest {
 
         assertThat(response.getStatus()).isEqualTo(OrderStatus.CONFIRMED);
         assertThat(response.getTickets()).hasSize(2);
+        assertThat(response.getTickets()).allSatisfy(t -> assertThat(t.getTicketNumber().length()).isLessThanOrEqualTo(32));
         assertThat(response.getTickets()).extracting(t -> t.getQrCode())
                 .containsExactlyInAnyOrder("qr-1", "qr-2");
         assertThat(response.getExpiresAt()).isNull();
@@ -230,7 +258,7 @@ class OrderServiceImplTest {
     }
 
     @Test
-    void confirmOrder_shouldThrow_whenDraftExpired() {
+    void confirmOrder_shouldThrowAndExpireInNewTx_whenDraftExpired() {
         ticketType.setQuantityReserved(1);
 
         OrderItemEntity orderItem = OrderItemEntity.builder()
@@ -253,19 +281,13 @@ class OrderServiceImplTest {
                 .build();
         orderItem.setOrder(order);
 
-        when(orderRepository.findByStatusAndExpiresAtBefore(eq(OrderStatus.DRAFT), any(LocalDateTime.class)))
-                .thenReturn(List.of());
-        when(orderRepository.findByIdAndUser(order.getId(), user)).thenReturn(Optional.of(order));
-        when(ticketTypeRepository.findAllByIdInForUpdate(List.of(ticketType.getId())))
-                .thenReturn(List.of(ticketType));
-        when(orderRepository.save(any(OrderEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(orderRepository.findByIdAndUserForUpdate(order.getId(), user)).thenReturn(Optional.of(order));
 
         assertThatThrownBy(() -> orderService.confirmOrder(order.getId(), user))
                 .isInstanceOf(InvalidRequestException.class)
                 .hasMessageContaining("reservation expired");
 
-        assertThat(ticketType.getQuantityReserved()).isEqualTo(0);
-        assertThat(order.getStatus()).isEqualTo(OrderStatus.CANCELLED);
+        verify(orderExpirationService).expireSingleOrderInNewTx(order.getId());
     }
 
     @Test
@@ -292,9 +314,7 @@ class OrderServiceImplTest {
                 .build();
         orderItem.setOrder(order);
 
-        when(orderRepository.findByStatusAndExpiresAtBefore(eq(OrderStatus.DRAFT), any(LocalDateTime.class)))
-                .thenReturn(List.of());
-        when(orderRepository.findByIdAndUser(order.getId(), user)).thenReturn(Optional.of(order));
+        when(orderRepository.findByIdAndUserForUpdate(order.getId(), user)).thenReturn(Optional.of(order));
         when(ticketTypeRepository.findAllByIdInForUpdate(List.of(ticketType.getId())))
                 .thenReturn(List.of(ticketType));
         when(orderRepository.save(any(OrderEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));

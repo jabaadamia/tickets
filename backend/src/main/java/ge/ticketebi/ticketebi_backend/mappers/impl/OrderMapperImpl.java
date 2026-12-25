@@ -3,7 +3,9 @@ package ge.ticketebi.ticketebi_backend.mappers.impl;
 import ge.ticketebi.ticketebi_backend.domain.dto.OrderItemResponse;
 import ge.ticketebi.ticketebi_backend.domain.dto.OrderResponse;
 import ge.ticketebi.ticketebi_backend.domain.dto.TicketResponse;
+import ge.ticketebi.ticketebi_backend.domain.entities.EventEntity;
 import ge.ticketebi.ticketebi_backend.domain.entities.OrderEntity;
+import ge.ticketebi.ticketebi_backend.domain.entities.OrderItemEntity;
 import ge.ticketebi.ticketebi_backend.mappers.Mapper;
 import org.springframework.stereotype.Component;
 
@@ -29,18 +31,10 @@ public class OrderMapperImpl implements Mapper<OrderEntity, OrderResponse> {
         List<TicketResponse> ticketResponses = order.getTicketsOrdered() == null
                 ? List.of()
                 : order.getTicketsOrdered().stream()
-                .map(ticket -> TicketResponse.builder()
-                        .id(ticket.getId())
-                        .ticketNumber(ticket.getTicketNumber())
-                        .qrCode(ticket.getQrCode())
-                        .seatInfo(ticket.getSeatInfo())
-                        .email(ticket.getEmail())
-                        .status(ticket.getStatus())
-                        .checkedInAt(ticket.getCheckedInAt())
-                        .ticketTypeId(ticket.getTicketType().getId())
-                        .ticketTypeName(ticket.getTicketType().getName())
-                        .build())
+                .map(TicketMapperImpl::toDto)
                 .toList();
+
+        EventEntity event = resolveEvent(order);
 
         return OrderResponse.builder()
                 .id(order.getId())
@@ -52,9 +46,25 @@ public class OrderMapperImpl implements Mapper<OrderEntity, OrderResponse> {
                 .createdAt(order.getCreatedAt())
                 .updatedAt(order.getUpdatedAt())
                 .expiresAt(order.getExpiresAt())
+                .eventId(event != null ? event.getId() : null)
+                .eventTitle(event != null ? event.getTitle() : null)
+                .eventDate(event != null ? event.getDate() : null)
+                .eventThumbnailUrl(event != null ? event.getThumbnailUrl() : null)
+                .locationName(event != null && event.getLocation() != null ? event.getLocation().getName() : null)
                 .items(itemResponses)
                 .tickets(ticketResponses)
                 .build();
+    }
+
+    private EventEntity resolveEvent(OrderEntity order) {
+        if (order.getOrderItems() != null) {
+            for (OrderItemEntity item : order.getOrderItems()) {
+                if (item.getTicketType() != null && item.getTicketType().getEvent() != null) {
+                    return item.getTicketType().getEvent();
+                }
+            }
+        }
+        return null;
     }
 
     @Override

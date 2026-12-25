@@ -25,6 +25,11 @@ public class OrderResponse {
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
     private LocalDateTime expiresAt;
+    private Long eventId;
+    private String eventTitle;
+    private LocalDateTime eventDate;
+    private String eventThumbnailUrl;
+    private String locationName;
 
     @Builder.Default
     private List<OrderItemResponse> items = new ArrayList<>();

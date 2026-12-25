@@ -47,11 +47,15 @@ public class TicketServiceImpl implements TicketService {
     @Override
     public MessageResponse verifyAndCheckInByQr(String qrCode, User actor) {
         String ticketNumber = qrTokenService.extractTicketNumber(qrCode);
-        TicketEntity ticket = ticketRepository.findByTicketNumberWithDetails(ticketNumber)
+        TicketEntity ticket = ticketRepository.findByTicketNumberForUpdate(ticketNumber)
                 .orElseThrow(() -> new ResourceNotFoundException("Ticket not found"));
 
         if (!qrCode.equals(ticket.getQrCode())) {
             throw new InvalidRequestException("QR token does not match the active ticket token");
+        }
+
+        if (ticket.getTicketType().getEvent().isDeleted()) {
+            throw new InvalidRequestException("Event has been cancelled or deleted");
         }
 
         return checkInTicket(ticket, actor);

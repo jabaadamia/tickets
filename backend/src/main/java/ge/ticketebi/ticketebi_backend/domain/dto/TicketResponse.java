@@ -22,4 +22,11 @@ public class TicketResponse {
     private LocalDateTime checkedInAt;
     private Long ticketTypeId;
     private String ticketTypeName;
+    private Long eventId;
+    private String eventTitle;
+    private LocalDateTime eventDate;
+    private String eventThumbnailUrl;
+    private String locationName;
+    private String locationCity;
+    private String orderNumber;
 }

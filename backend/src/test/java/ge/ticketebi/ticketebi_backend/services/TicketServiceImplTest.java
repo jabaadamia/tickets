@@ -129,6 +129,10 @@ class TicketServiceImplTest {
         assertThat(result).hasSize(1);
         assertThat(result.getFirst().getId()).isEqualTo(ticket.getId());
         assertThat(result.getFirst().getTicketTypeName()).isEqualTo("General");
+        assertThat(result.getFirst().getEventId()).isEqualTo(100L);
+        assertThat(result.getFirst().getEventTitle()).isEqualTo("Sample event");
+        assertThat(result.getFirst().getLocationName()).isEqualTo("Hall");
+        assertThat(result.getFirst().getOrderNumber()).isEqualTo("ORD-1");
     }
 
     @Test
@@ -153,7 +157,7 @@ class TicketServiceImplTest {
     @Test
     void verifyAndCheckInByQr_shouldAllowOrganizerOwner() {
         when(qrTokenService.extractTicketNumber("qr-1")).thenReturn("TKT-1");
-        when(ticketRepository.findByTicketNumberWithDetails("TKT-1")).thenReturn(Optional.of(ticket));
+        when(ticketRepository.findByTicketNumberForUpdate("TKT-1")).thenReturn(Optional.of(ticket));
         when(ticketRepository.save(any(TicketEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         MessageResponse response = ticketService.verifyAndCheckInByQr("qr-1", organizer);
@@ -167,7 +171,7 @@ class TicketServiceImplTest {
     @Test
     void verifyAndCheckInByQr_shouldAllowAdmin() {
         when(qrTokenService.extractTicketNumber("qr-1")).thenReturn("TKT-1");
-        when(ticketRepository.findByTicketNumberWithDetails("TKT-1")).thenReturn(Optional.of(ticket));
+        when(ticketRepository.findByTicketNumberForUpdate("TKT-1")).thenReturn(Optional.of(ticket));
         when(ticketRepository.save(any(TicketEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         MessageResponse response = ticketService.verifyAndCheckInByQr("qr-1", admin);
@@ -179,7 +183,7 @@ class TicketServiceImplTest {
     @Test
     void verifyAndCheckInByQr_shouldRejectAnotherOrganizer() {
         when(qrTokenService.extractTicketNumber("qr-1")).thenReturn("TKT-1");
-        when(ticketRepository.findByTicketNumberWithDetails("TKT-1")).thenReturn(Optional.of(ticket));
+        when(ticketRepository.findByTicketNumberForUpdate("TKT-1")).thenReturn(Optional.of(ticket));
 
         assertThatThrownBy(() -> ticketService.verifyAndCheckInByQr("qr-1", anotherOrganizer))
                 .isInstanceOf(UnauthorizedActionException.class)
@@ -189,7 +193,7 @@ class TicketServiceImplTest {
     @Test
     void verifyAndCheckInByQr_shouldRejectCustomer() {
         when(qrTokenService.extractTicketNumber("qr-1")).thenReturn("TKT-1");
-        when(ticketRepository.findByTicketNumberWithDetails("TKT-1")).thenReturn(Optional.of(ticket));
+        when(ticketRepository.findByTicketNumberForUpdate("TKT-1")).thenReturn(Optional.of(ticket));
 
         assertThatThrownBy(() -> ticketService.verifyAndCheckInByQr("qr-1", customer))
                 .isInstanceOf(UnauthorizedActionException.class)
@@ -200,7 +204,7 @@ class TicketServiceImplTest {
     void verifyAndCheckInByQr_shouldThrow_whenAlreadyUsed() {
         ticket.setStatus(TicketStatus.USED);
         when(qrTokenService.extractTicketNumber("qr-1")).thenReturn("TKT-1");
-        when(ticketRepository.findByTicketNumberWithDetails("TKT-1")).thenReturn(Optional.of(ticket));
+        when(ticketRepository.findByTicketNumberForUpdate("TKT-1")).thenReturn(Optional.of(ticket));
 
         assertThatThrownBy(() -> ticketService.verifyAndCheckInByQr("qr-1", organizer))
                 .isInstanceOf(InvalidRequestException.class)
@@ -210,7 +214,7 @@ class TicketServiceImplTest {
     @Test
     void verifyAndCheckInByQr_shouldCheckIn_whenOrganizerOwnsEvent() {
         when(qrTokenService.extractTicketNumber("qr-1")).thenReturn("TKT-1");
-        when(ticketRepository.findByTicketNumberWithDetails("TKT-1")).thenReturn(Optional.of(ticket));
+        when(ticketRepository.findByTicketNumberForUpdate("TKT-1")).thenReturn(Optional.of(ticket));
         when(ticketRepository.save(any(TicketEntity.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         MessageResponse response = ticketService.verifyAndCheckInByQr("qr-1", organizer);
@@ -223,7 +227,7 @@ class TicketServiceImplTest {
     @Test
     void verifyAndCheckInByQr_shouldReject_whenQrDoesNotMatchStoredToken() {
         when(qrTokenService.extractTicketNumber("another-qr")).thenReturn("TKT-1");
-        when(ticketRepository.findByTicketNumberWithDetails("TKT-1")).thenReturn(Optional.of(ticket));
+        when(ticketRepository.findByTicketNumberForUpdate("TKT-1")).thenReturn(Optional.of(ticket));
 
         assertThatThrownBy(() -> ticketService.verifyAndCheckInByQr("another-qr", organizer))
                 .isInstanceOf(InvalidRequestException.class)
@@ -238,5 +242,16 @@ class TicketServiceImplTest {
         assertThatThrownBy(() -> ticketService.verifyAndCheckInByQr("bad-token", organizer))
                 .isInstanceOf(InvalidQrTokenException.class)
                 .hasMessageContaining("Invalid QR token");
+    }
+
+    @Test
+    void verifyAndCheckInByQr_shouldReject_whenEventIsDeleted() {
+        ticket.getTicketType().getEvent().setDeleted(true);
+        when(qrTokenService.extractTicketNumber("qr-1")).thenReturn("TKT-1");
+        when(ticketRepository.findByTicketNumberForUpdate("TKT-1")).thenReturn(Optional.of(ticket));
+
+        assertThatThrownBy(() -> ticketService.verifyAndCheckInByQr("qr-1", organizer))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("cancelled or deleted");
     }
 }

@@ -3,8 +3,10 @@ package ge.ticketebi.ticketebi_backend.repositories;
 import ge.ticketebi.ticketebi_backend.domain.entities.OrderEntity;
 import ge.ticketebi.ticketebi_backend.domain.entities.TicketEntity;
 import ge.ticketebi.ticketebi_backend.domain.entities.User;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.EntityGraph;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -16,13 +18,14 @@ public interface TicketRepository extends JpaRepository<TicketEntity, Long> {
 
     Optional<TicketEntity> findByQrCode(String qrCode);
 
-    @EntityGraph(attributePaths = {"ticketType", "ticketType.event", "order"})
+    @EntityGraph(attributePaths = {"ticketType", "ticketType.event", "ticketType.event.location", "order"})
     List<TicketEntity> findByOrder(OrderEntity order);
 
     @Query("""
            select t from TicketEntity t
            join fetch t.ticketType tt
-           join fetch tt.event
+           join fetch tt.event e
+           join fetch e.location
            join fetch t.order o
            where o.user = :user
            order by t.createdAt desc
@@ -32,7 +35,8 @@ public interface TicketRepository extends JpaRepository<TicketEntity, Long> {
     @Query("""
            select t from TicketEntity t
            join fetch t.ticketType tt
-           join fetch tt.event
+           join fetch tt.event e
+           join fetch e.location
            join fetch t.order o
            where t.id = :ticketId and o.user = :user
            """)
@@ -57,4 +61,8 @@ public interface TicketRepository extends JpaRepository<TicketEntity, Long> {
            where t.ticketNumber = :ticketNumber
            """)
     Optional<TicketEntity> findByTicketNumberWithDetails(@Param("ticketNumber") String ticketNumber);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select t from TicketEntity t where t.ticketNumber = :ticketNumber")
+    Optional<TicketEntity> findByTicketNumberForUpdate(@Param("ticketNumber") String ticketNumber);
 }

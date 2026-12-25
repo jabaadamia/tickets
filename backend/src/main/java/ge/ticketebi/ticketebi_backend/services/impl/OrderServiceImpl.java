@@ -34,20 +34,21 @@ public class OrderServiceImpl implements OrderService {
     private final Mapper<OrderEntity, OrderResponse> orderMapper;
     private final QrTokenService qrTokenService;
     private final ApplicationEventPublisher eventPublisher;
+    private final OrderExpirationService orderExpirationService;
 
     @Value("${app.orders.draft-reservation-minutes:10}")
     private long draftReservationMinutes = 10;
 
     @Override
     public OrderResponse createDraftOrder(CreateOrderRequest request, User user) {
-        expireDraftOrders();
+        orderExpirationService.expireDraftOrders();
 
         if (request.getItems() == null || request.getItems().isEmpty()) {
             throw new InvalidRequestException("Order must contain at least one item");
         }
 
         Map<Long, Integer> mergedItems = mergeAndValidateItems(request.getItems());
-        List<Long> ticketTypeIds = new ArrayList<>(mergedItems.keySet());
+        List<Long> ticketTypeIds = mergedItems.keySet().stream().sorted().toList();
         List<TicketTypeEntity> lockedTicketTypes = ticketTypeRepository.findAllByIdInForUpdate(ticketTypeIds);
         if (lockedTicketTypes.size() != ticketTypeIds.size()) {
             throw new ResourceNotFoundException("One or more ticket types do not exist");
@@ -71,7 +72,15 @@ public class OrderServiceImpl implements OrderService {
         for (Map.Entry<Long, Integer> entry : mergedItems.entrySet()) {
             TicketTypeEntity ticketType = ticketTypeById.get(entry.getKey());
             int quantity = entry.getValue();
-            Long ticketEventId = ticketType.getEvent().getId();
+            EventEntity event = ticketType.getEvent();
+            if (event.isDeleted()) {
+                throw new InvalidRequestException("Event is no longer available");
+            }
+            if (event.getDate() != null && event.getDate().isBefore(now)) {
+                throw new InvalidRequestException("Cannot purchase tickets for a past event");
+            }
+
+            Long ticketEventId = event.getId();
             if (orderEventId == null) {
                 orderEventId = ticketEventId;
             } else if (!orderEventId.equals(ticketEventId)) {
@@ -113,9 +122,9 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     public OrderResponse confirmOrder(Long orderId, User user) {
-        expireDraftOrders();
+        orderExpirationService.expireDraftOrders();
 
-        OrderEntity order = orderRepository.findByIdAndUser(orderId, user)
+        OrderEntity order = orderRepository.findByIdAndUserForUpdate(orderId, user)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
 
         if (order.getStatus() == OrderStatus.CONFIRMED || order.getStatus() == OrderStatus.COMPLETED) {
@@ -127,14 +136,19 @@ public class OrderServiceImpl implements OrderService {
         if (order.getOrderItems() == null || order.getOrderItems().isEmpty()) {
             throw new InvalidRequestException("Order does not contain any items");
         }
-        if (isDraftExpired(order, LocalDateTime.now())) {
-            expireSingleOrder(order);
+        LocalDateTime now = LocalDateTime.now();
+        if (isDraftExpired(order, now)) {
+            orderExpirationService.expireSingleOrderInNewTx(order.getId());
             throw new InvalidRequestException("Draft reservation expired. Create a new draft order.");
         }
 
         Map<Long, TicketTypeEntity> lockedById = lockTicketTypesForOrder(order);
         for (OrderItemEntity item : order.getOrderItems()) {
             TicketTypeEntity lockedType = lockedById.get(item.getTicketType().getId());
+            EventEntity event = lockedType.getEvent();
+            if (event.isDeleted()) {
+                throw new InvalidRequestException("Event is no longer available");
+            }
             int quantity = item.getQuantity();
             if (!lockedType.confirmPurchase(quantity)) {
                 throw new InvalidRequestException("Reservation is no longer valid for: " + lockedType.getName());
@@ -149,7 +163,7 @@ public class OrderServiceImpl implements OrderService {
                 ticket.setOrder(order);
                 ticket.setTicketType(ticketType);
                 ticket.setEmail(order.getContactEmail());
-                ticket.setTicketNumber(generateUniqueTicketNumber(order, ticketType));
+                ticket.setTicketNumber(generateUniqueTicketNumber());
                 ticket.setQrCode(qrTokenService.generateForTicket(ticket));
                 tickets.add(ticket);
             }
@@ -168,9 +182,9 @@ public class OrderServiceImpl implements OrderService {
 
     @Override
     public OrderResponse cancelOrder(Long orderId, User user) {
-        expireDraftOrders();
+        orderExpirationService.expireDraftOrders();
 
-        OrderEntity order = orderRepository.findByIdAndUser(orderId, user)
+        OrderEntity order = orderRepository.findByIdAndUserForUpdate(orderId, user)
                 .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
 
         if (order.getStatus() == OrderStatus.CONFIRMED ||
@@ -204,25 +218,6 @@ public class OrderServiceImpl implements OrderService {
         return orderMapper.mapTo(order);
     }
 
-    /**
-     * Reservation cleanup is intentionally called on write flows to keep stock consistent
-     * without requiring a scheduler at this stage.
-     */
-    private void expireDraftOrders() {
-        LocalDateTime now = LocalDateTime.now();
-        List<OrderEntity> expiredDrafts = orderRepository.findByStatusAndExpiresAtBefore(OrderStatus.DRAFT, now);
-        for (OrderEntity order : expiredDrafts) {
-            expireSingleOrder(order);
-        }
-    }
-
-    private void expireSingleOrder(OrderEntity order) {
-        releaseReservation(order);
-        order.setStatus(OrderStatus.CANCELLED);
-        order.setExpiresAt(null);
-        orderRepository.save(order);
-    }
-
     private void releaseReservation(OrderEntity order) {
         Map<Long, TicketTypeEntity> lockedById = lockTicketTypesForOrder(order);
         for (OrderItemEntity item : order.getOrderItems()) {
@@ -236,6 +231,7 @@ public class OrderServiceImpl implements OrderService {
         List<Long> ticketTypeIds = order.getOrderItems().stream()
                 .map(oi -> oi.getTicketType().getId())
                 .distinct()
+                .sorted()
                 .toList();
 
         List<TicketTypeEntity> lockedTicketTypes = ticketTypeRepository.findAllByIdInForUpdate(ticketTypeIds);
@@ -279,13 +275,11 @@ public class OrderServiceImpl implements OrderService {
         return fallbackEmail;
     }
 
-    // for now ignoring uuid collision
     private String generateUniqueOrderNumber() {
         return "ORD-" + UUID.randomUUID().toString().replace("-", "").substring(0, 12).toUpperCase();
     }
 
-    private String generateUniqueTicketNumber(OrderEntity order, TicketTypeEntity ticketType) {
-        return "TKT-" + order.getOrderNumber() + "-" + ticketType.getId() + "-"
-                + UUID.randomUUID().toString().replace("-", "").substring(0, 6).toUpperCase();
+    private String generateUniqueTicketNumber() {
+        return "TKT-" + UUID.randomUUID().toString().replace("-", "").substring(0, 16).toUpperCase();
     }
 }
