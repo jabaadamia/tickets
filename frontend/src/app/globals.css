@@ -1,23 +1,23 @@
 @import "tailwindcss";
 
 :root {
-  --background: #D4C4AE;       /* Unbleached recycled chipboard canvas */
-  --card: #FDFBF0;             /* Heavy porous Riso paper stock */
-  --card-dark: #1C1F22;        /* Overprinted carbon black ink */
-  --popover: #FAF6E8;          /* Elevated paper sheet */
-  --foreground: #121416;       /* Deep soy-ink black */
-  --muted: #C4B29A;            /* Recessed pressed pulp */
-  --muted-foreground: #5E564C; /* Aged kraft ink */
-  --border: #A3937C;           /* Perforated hairline / craft edge */
+  --background: #F4F1EA;       /* Warm archival paper canvas */
+  --card: #FFFFFF;             /* Crisp print paper surface */
+  --card-dark: #15171A;        /* Deep editorial carbon ink */
+  --popover: #FAF8F3;          /* Subtle warm neutral surface */
+  --foreground: #141619;       /* Deep soy-ink black */
+  --muted: #EAE5DB;            /* Warm stone neutral */
+  --muted-foreground: #625D55; /* Refined kraft charcoal */
+  --border: #DED8CD;           /* Crisp 1px paper hairline */
 
-  --primary: #FF3B70;          /* Fluorescent Riso pink foil */
+  --primary: #E82D5F;          /* Refined Riso pink-crimson */
   --primary-foreground: #FFFFFF;
-  --secondary: #1F45DB;        /* Deep cobalt soy ink */
-  --secondary-foreground: #FDFBF0;
-  --accent: #D9F334;           /* High-voltage chartreuse foil */
-  --destructive: #E03131;      /* Red rubber-stamp ink */
+  --secondary: #1E44D6;        /* Deep cobalt ink */
+  --secondary-foreground: #FFFFFF;
+  --accent: #D9F334;           /* Chartreuse micro-accent */
+  --destructive: #DC2626;      /* Clean alert red */
 
-  --radius: 0.375rem;          /* Crisp die-cut corners */
+  --radius: 0.5rem;            /* Crisp modern 8px corners */
   --font-sans: var(--font-space-grotesk), "Space Grotesk", "Inter", system-ui, sans-serif;
   --font-serif: var(--font-newsreader), "Newsreader", Georgia, serif;
   --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", monospace;
@@ -41,7 +41,7 @@
 
   --radius-sm: calc(var(--radius) - 2px);
   --radius-md: var(--radius);
-  --radius-lg: calc(var(--radius) + 2px);
+  --radius-lg: calc(var(--radius) + 4px);
 
   --font-sans: var(--font-sans);
   --font-serif: var(--font-serif);
@@ -58,24 +58,11 @@
   }
 
   body {
-    position: relative;
     background-color: var(--background);
     color: var(--foreground);
     font-family: var(--font-sans);
     line-height: 1.55;
     overflow-x: hidden;
-  }
-
-  /* Subtle fibrous chipboard grain overlay */
-  body::before {
-    content: "";
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    z-index: 40;
-    opacity: 0.05;
-    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
-    mix-blend-mode: multiply;
   }
 
   h1, h2, h3, h4 {
@@ -85,7 +72,7 @@
   }
 
   ::selection {
-    background-color: var(--accent);
+    background-color: color-mix(in srgb, var(--primary) 18%, transparent);
     color: var(--foreground);
   }
 
@@ -95,13 +82,13 @@
   }
 }
 
-/* Tactile print-shop material utilities */
+/* Refined paper & editorial surfaces */
 .riso-card {
   background-color: var(--card);
   color: var(--foreground);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: 2px 2px 0 color-mix(in srgb, var(--foreground) 14%, transparent);
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 5%, transparent);
 }
 
 .riso-card-interactive {
@@ -109,133 +96,75 @@
   color: var(--foreground);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: 2px 2px 0 color-mix(in srgb, var(--foreground) 14%, transparent);
-  transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 5%, transparent);
+  transition: transform 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
 }
 
 .riso-card-interactive:hover {
-  transform: translate(-1px, -1px);
-  border-color: var(--foreground);
-  box-shadow: 3px 3px 0 color-mix(in srgb, var(--foreground) 22%, transparent);
-}
-
-.riso-card-interactive:active {
-  transform: translateY(1px);
-  box-shadow: 1px 1px 0 color-mix(in srgb, var(--foreground) 18%, transparent);
+  transform: translateY(-2px);
+  border-color: color-mix(in srgb, var(--foreground) 25%, var(--border));
+  box-shadow: 0 12px 24px -8px color-mix(in srgb, var(--foreground) 12%, transparent);
 }
 
 .riso-card-dark {
   background-color: var(--card-dark);
   color: var(--card);
-  border: 1px solid var(--foreground);
+  border: 1px solid color-mix(in srgb, var(--card) 12%, var(--card-dark));
   border-radius: var(--radius);
-  box-shadow: 2px 2px 0 color-mix(in srgb, var(--foreground) 24%, transparent);
 }
 
-/* Hot-stamped fluorescent foil controls */
+/* Crisp primary foil button */
 .foil-pink {
-  position: relative;
-  overflow: hidden;
   background-color: var(--primary);
   color: var(--primary-foreground);
-  border: 1px solid color-mix(in srgb, var(--foreground) 30%, var(--primary));
-  box-shadow: 2px 2px 0 color-mix(in srgb, var(--foreground) 28%, transparent);
-  transition: transform 130ms ease, filter 130ms ease, box-shadow 130ms ease;
-}
-
-.foil-pink::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    115deg,
-    transparent 20%,
-    color-mix(in srgb, var(--primary-foreground) 28%, transparent) 48%,
-    transparent 74%
-  );
-  transform: translateX(-120%);
-  transition: transform 320ms ease;
-  pointer-events: none;
-}
-
-.foil-pink:hover::after {
-  transform: translateX(120%);
+  border: 1px solid transparent;
+  box-shadow: 0 1px 2px color-mix(in srgb, var(--foreground) 12%, transparent);
+  transition: background-color 140ms ease, transform 120ms ease, box-shadow 140ms ease;
 }
 
 .foil-pink:hover {
-  filter: brightness(1.04);
+  background-color: color-mix(in srgb, var(--primary) 90%, var(--foreground));
+  box-shadow: 0 4px 12px -2px color-mix(in srgb, var(--primary) 35%, transparent);
 }
 
 .foil-pink:active {
   transform: translateY(1px);
-  box-shadow: 1px 1px 0 color-mix(in srgb, var(--foreground) 25%, transparent);
 }
 
 .foil-accent {
-  position: relative;
-  overflow: hidden;
   background-color: var(--accent);
   color: var(--foreground);
-  border: 1px solid var(--foreground);
-  box-shadow: 2px 2px 0 color-mix(in srgb, var(--foreground) 24%, transparent);
-  transition: transform 130ms ease, filter 130ms ease, box-shadow 130ms ease;
+  border: 1px solid color-mix(in srgb, var(--foreground) 20%, transparent);
+  transition: filter 140ms ease, transform 120ms ease;
 }
 
-.foil-accent::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    115deg,
-    transparent 20%,
-    color-mix(in srgb, var(--card) 45%, transparent) 48%,
-    transparent 74%
-  );
-  transform: translateX(-120%);
-  transition: transform 320ms ease;
-  pointer-events: none;
-}
-
-.foil-accent:hover::after {
-  transform: translateX(120%);
+.foil-accent:hover {
+  filter: brightness(0.96);
 }
 
 .foil-accent:active {
   transform: translateY(1px);
-  box-shadow: 1px 1px 0 color-mix(in srgb, var(--foreground) 22%, transparent);
 }
 
-/* Recessed pressed-paper form input slot */
+/* Tactile form input */
 .riso-slot {
-  background-color: var(--popover);
+  background-color: var(--card);
   color: var(--foreground);
   border: 1px solid var(--border);
   border-radius: var(--radius);
-  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--foreground) 8%, transparent);
-  transition: border-color 130ms ease, background-color 130ms ease;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
 }
 
 .riso-slot:hover {
-  border-color: var(--muted-foreground);
+  border-color: color-mix(in srgb, var(--foreground) 32%, var(--border));
 }
 
 .riso-slot:focus {
   border-color: var(--foreground);
-  background-color: var(--card);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--foreground) 8%, transparent);
 }
 
-/* Rubber-stamp badge / print mark */
-.riso-stamp {
-  font-family: var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  text-transform: uppercase;
-  letter-spacing: 0.06em;
-  border-width: 1px;
-  border-style: solid;
-  border-radius: calc(var(--radius) - 2px);
-}
-
-/* Semicircular die-cut tear-notch perforation divider */
+/* Ticket pass & receipt perforation */
 .riso-tear-divider {
   position: relative;
   border-top: 1px dashed var(--border);
@@ -260,24 +189,6 @@
 
 .riso-tear-divider::after {
   right: -8px;
-}
-
-/* Print-shop photo treatment */
-.riso-photo-frame {
-  position: relative;
-  overflow: hidden;
-  border: 1px solid var(--border);
-  background-color: var(--muted);
-}
-
-.riso-photo-frame::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0.06;
-  background-image: radial-gradient(var(--foreground) 0.6px, transparent 0.6px);
-  background-size: 4px 4px;
 }
 
 .tabular-nums {

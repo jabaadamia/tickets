@@ -7,13 +7,12 @@ export default function NotFoundPage() {
   return (
     <div className="max-w-3xl mx-auto px-4 sm:px-6 py-20">
       <EmptyState
-        code="VOID STUB · 404"
-        icon={<TicketX className="h-6 w-6" aria-hidden="true" />}
-        title="This page isn’t on the bill"
-        description="The event, ticket, or route you are looking for may have moved or no longer exists."
+        icon={<TicketX className="h-6 w-6 text-muted-foreground" aria-hidden="true" />}
+        title="Page not found"
+        description="The event, order, or page you requested could not be found."
         action={
           <Link href="/" className={buttonClasses({ variant: "primary" })}>
-            Browse Live Events
+            Browse Upcoming Events
           </Link>
         }
       />

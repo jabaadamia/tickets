@@ -14,20 +14,20 @@ export type ButtonSize = "sm" | "md" | "lg";
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary: "foil-pink font-semibold",
   secondary:
-    "bg-secondary text-secondary-foreground border border-foreground/30 shadow-[2px_2px_0_color-mix(in_srgb,var(--foreground)_24%,transparent)] hover:brightness-110 active:translate-y-[1px] font-semibold",
+    "bg-secondary text-secondary-foreground border border-transparent hover:opacity-92 active:translate-y-[1px] font-semibold",
   accent: "foil-accent font-semibold",
   outline:
-    "bg-card text-foreground border border-border shadow-[2px_2px_0_color-mix(in_srgb,var(--foreground)_12%,transparent)] hover:border-foreground hover:bg-popover active:translate-y-[1px] font-medium",
+    "bg-card text-foreground border border-border hover:border-foreground/40 hover:bg-popover active:translate-y-[1px] font-medium",
   ghost:
-    "bg-transparent text-foreground border border-transparent hover:bg-muted/50 hover:border-border/60 active:translate-y-[1px] font-medium",
+    "bg-transparent text-foreground/80 border border-transparent hover:text-foreground hover:bg-muted/70 active:translate-y-[1px] font-medium",
   destructive:
-    "bg-destructive text-primary-foreground border border-foreground/30 shadow-[2px_2px_0_color-mix(in_srgb,var(--foreground)_24%,transparent)] hover:brightness-105 active:translate-y-[1px] font-semibold",
+    "bg-destructive text-primary-foreground border border-transparent hover:opacity-92 active:translate-y-[1px] font-semibold",
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: "h-8 px-3 text-xs gap-1.5",
+  sm: "h-9 px-3.5 text-xs gap-1.5",
   md: "h-10 px-4 text-sm gap-2",
-  lg: "h-12 px-6 text-sm gap-2.5",
+  lg: "h-11 px-6 text-sm gap-2",
 };
 
 export function buttonClasses({
