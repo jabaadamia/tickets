@@ -38,7 +38,18 @@ public class TicketTypeServiceImpl implements TicketTypeService {
         );
         ensureCanManageEvent(event, organizer);
 
+        if (ticketType.getMaxPurchase() > ticketType.getQuantityTotal()) {
+            throw new InvalidRequestException("maxPurchase cannot be greater than quantityTotal");
+        }
+        if (event.getDate() != null && ticketType.getSaleEndTime().isAfter(event.getDate())) {
+            throw new InvalidRequestException("saleEndTime cannot be after the event date");
+        }
+
         TicketTypeEntity ticketTypeEntity = ticketTypeMapper.toEntity(ticketType);
+        ticketTypeEntity.setName(ticketTypeEntity.getName().trim());
+        if (ticketTypeEntity.getDescription() != null) {
+            ticketTypeEntity.setDescription(ticketTypeEntity.getDescription().trim());
+        }
         ticketTypeEntity.setEvent(event);
 
         ticketTypeRepository.save(ticketTypeEntity);
@@ -68,7 +79,11 @@ public class TicketTypeServiceImpl implements TicketTypeService {
         ensureSaleNotStarted(ticketType);
 
         if (request.getName() != null) {
-            ticketType.setName(request.getName().trim());
+            String trimmedName = request.getName().trim();
+            if (trimmedName.isEmpty()) {
+                throw new InvalidRequestException("Ticket type name cannot be blank");
+            }
+            ticketType.setName(trimmedName);
         }
         if (request.getDescription() != null) {
             ticketType.setDescription(request.getDescription().trim());

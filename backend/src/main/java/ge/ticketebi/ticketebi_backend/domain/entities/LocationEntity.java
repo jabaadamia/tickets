@@ -30,7 +30,8 @@ public class LocationEntity {
     private Double latitude;
     private Double longitude;
 
-    @OneToMany(mappedBy = "location", cascade = CascadeType.ALL, orphanRemoval = true)
+    @OneToMany(mappedBy = "location")
+    @Builder.Default
     private List<EventEntity> events = new ArrayList<>();
 
 }
