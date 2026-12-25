@@ -105,6 +105,17 @@ public class AuthServiceImpl implements AuthService{
         refreshTokenRepository.save(token);
     }
 
+    @Override
+    public void revokeRefreshTokenIfPresent(String refreshToken) {
+        if (refreshToken == null || refreshToken.isBlank()) {
+            return;
+        }
+        refreshTokenRepository.findByTokenAndRevokedFalse(refreshToken).ifPresent(token -> {
+            token.setRevoked(true);
+            refreshTokenRepository.save(token);
+        });
+    }
+
     public AuthTokensDto refreshToken(RefreshTokenRequestDto request) {
         RefreshToken token = refreshTokenRepository
                 .findByTokenAndRevokedFalse(request.getRefreshToken())

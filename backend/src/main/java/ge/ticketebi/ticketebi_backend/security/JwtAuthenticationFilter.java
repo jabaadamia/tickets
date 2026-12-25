@@ -2,6 +2,7 @@ package ge.ticketebi.ticketebi_backend.security;
 
 import ge.ticketebi.ticketebi_backend.config.PublicEndpointsConfig;
 import ge.ticketebi.ticketebi_backend.security.jwt.JwtService;
+import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.JwtException;
 import jakarta.servlet.FilterChain;
 import jakarta.servlet.ServletException;
@@ -13,6 +14,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.core.userdetails.UsernameNotFoundException;
 import org.springframework.security.web.authentication.WebAuthenticationDetailsSource;
 import org.springframework.stereotype.Component;
 import org.springframework.util.AntPathMatcher;
@@ -20,6 +22,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 import java.io.IOException;
 import java.util.Arrays;
+import java.util.Date;
 
 @Component
 @RequiredArgsConstructor
@@ -35,16 +38,21 @@ public class JwtAuthenticationFilter extends OncePerRequestFilter {
         if (auth != null && auth.startsWith("Bearer ")) {
             String token = auth.substring(7);
             try {
-                if (!jwt.isExpired(token)) {
-                    String username = jwt.getUsername(token);
+                Claims claims = jwt.parse(token).getPayload();
+                if (jwt.isAccessToken(claims) && claims.getExpiration().after(new Date())) {
+                    String username = claims.getSubject();
                     if (username != null && SecurityContextHolder.getContext().getAuthentication() == null) {
                         UserDetails user = uds.loadUserByUsername(username);
-                        var at = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
-                        at.setDetails(new WebAuthenticationDetailsSource().buildDetails(req));
-                        SecurityContextHolder.getContext().setAuthentication(at);
+                        if (user.isEnabled()) {
+                            var at = new UsernamePasswordAuthenticationToken(user, null, user.getAuthorities());
+                            at.setDetails(new WebAuthenticationDetailsSource().buildDetails(req));
+                            SecurityContextHolder.getContext().setAuthentication(at);
+                        }
                     }
                 }
-            } catch (JwtException ignored) {  }
+            } catch (JwtException | UsernameNotFoundException | IllegalArgumentException ignored) {
+                SecurityContextHolder.clearContext();
+            }
         }
         chain.doFilter(req, res);
     }

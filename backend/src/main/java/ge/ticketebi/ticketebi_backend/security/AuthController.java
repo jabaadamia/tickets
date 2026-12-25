@@ -2,20 +2,18 @@ package ge.ticketebi.ticketebi_backend.security;
 
 import ge.ticketebi.ticketebi_backend.domain.dto.MessageResponse;
 import ge.ticketebi.ticketebi_backend.domain.dto.auth.*;
-import ge.ticketebi.ticketebi_backend.exceptions.UnauthorizedActionException;
 import ge.ticketebi.ticketebi_backend.security.verification.VerificationService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseCookie;
 import org.springframework.http.ResponseEntity;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.authentication.AuthenticationCredentialsNotFoundException;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.web.bind.annotation.*;
-
-import java.util.concurrent.TimeUnit;
 
 @RestController
 @RequestMapping("/api/auth")
@@ -24,8 +22,7 @@ public class AuthController {
 
     private final AuthService authService;
     private final VerificationService verificationService;
-
-    @Value("${app.security.jwt.refresh-ttl-days}") private long refreshTtlDays;
+    private final RefreshTokenCookieHelper cookieHelper;
 
     @PostMapping("/register")
     public ResponseEntity<MessageResponse> register(@RequestBody @Valid RegisterRequestDto request) {
@@ -34,21 +31,15 @@ public class AuthController {
     }
 
     @PostMapping("/register-organizer")
-    public ResponseEntity<MessageResponse> registerAsOrganizer(@RequestBody  @Valid RegisterRequestDto request) {
+    public ResponseEntity<MessageResponse> registerAsOrganizer(@RequestBody @Valid RegisterRequestDto request) {
         MessageResponse response = authService.registerAsOrganizer(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     @PostMapping("/login")
-    public ResponseEntity<AccessTokenResponseDto> login(@RequestBody LoginRequestDto request) {
+    public ResponseEntity<AccessTokenResponseDto> login(@RequestBody @Valid LoginRequestDto request) {
         AuthTokensDto loginResult = authService.login(request);
-        ResponseCookie refreshTokenCookie = ResponseCookie.from("refreshToken", loginResult.getRefreshToken())
-                .httpOnly(true)
-                .secure(false)  // set to true in production
-                .path("/api/auth")
-                .maxAge(TimeUnit.DAYS.toSeconds(refreshTtlDays))
-                .sameSite("Strict")
-                .build();
+        ResponseCookie refreshTokenCookie = cookieHelper.buildRefreshTokenCookie(loginResult.getRefreshToken());
         AccessTokenResponseDto response = new AccessTokenResponseDto(loginResult.getAccessToken());
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, refreshTokenCookie.toString())
@@ -57,40 +48,36 @@ public class AuthController {
 
     @PostMapping("/logout")
     public ResponseEntity<MessageResponse> logout(
-            @CookieValue(name = "refreshToken", required = false) String refreshToken) {
+            @CookieValue(name = RefreshTokenCookieHelper.COOKIE_NAME, required = false) String refreshToken) {
 
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        boolean isAuthenticated = authentication != null
+                && authentication.isAuthenticated()
+                && !(authentication instanceof AnonymousAuthenticationToken);
 
-        if (authentication == null || !authentication.isAuthenticated()) {
-            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).build();
+        if (refreshToken != null && !refreshToken.isBlank()) {
+            if (isAuthenticated) {
+                RefreshTokenRequestDto refreshTokenRequestDto = new RefreshTokenRequestDto();
+                refreshTokenRequestDto.setRefreshToken(refreshToken);
+                authService.logout(refreshTokenRequestDto, authentication.getName());
+            } else {
+                authService.revokeRefreshTokenIfPresent(refreshToken);
+            }
         }
 
-        if (refreshToken != null) {
-            RefreshTokenRequestDto refreshTokenRequestDto = new RefreshTokenRequestDto();
-            refreshTokenRequestDto.setRefreshToken(refreshToken);
-            authService.logout(refreshTokenRequestDto, authentication.getName());
-        }
-
-        ResponseCookie clearCookie = ResponseCookie.from("refreshToken", "")
-                .httpOnly(true)
-                .secure(false) // set to true in production
-                .path("/api/auth")
-                .maxAge(0)
-                .sameSite("Strict")
-                .build();
+        ResponseCookie clearCookie = cookieHelper.buildClearCookie();
 
         return ResponseEntity.ok()
                 .header(HttpHeaders.SET_COOKIE, clearCookie.toString())
                 .body(new MessageResponse("Logged out successfully"));
     }
 
-
     @PostMapping("/refresh-token")
     public ResponseEntity<AccessTokenResponseDto> refreshToken(
-            @CookieValue(name = "refreshToken", required = false) String refreshToken) {
+            @CookieValue(name = RefreshTokenCookieHelper.COOKIE_NAME, required = false) String refreshToken) {
 
-        if (refreshToken == null) {
-            throw new UnauthorizedActionException("Refresh token not found or expired");
+        if (refreshToken == null || refreshToken.isBlank()) {
+            throw new AuthenticationCredentialsNotFoundException("Refresh token not found or expired");
         }
 
         RefreshTokenRequestDto refreshTokenRequestDto = new RefreshTokenRequestDto();
@@ -98,14 +85,7 @@ public class AuthController {
 
         AuthTokensDto tokens = authService.refreshToken(refreshTokenRequestDto);
 
-        ResponseCookie refreshTokenCookie = ResponseCookie.from("refreshToken", tokens.getRefreshToken())
-                .httpOnly(true)
-                .secure(false)  // set to true in production
-                .path("/api/auth")
-                .maxAge(TimeUnit.DAYS.toSeconds(refreshTtlDays))
-                .sameSite("Strict")
-                .build();
-
+        ResponseCookie refreshTokenCookie = cookieHelper.buildRefreshTokenCookie(tokens.getRefreshToken());
         AccessTokenResponseDto response = new AccessTokenResponseDto(tokens.getAccessToken());
 
         return ResponseEntity.ok()
@@ -115,8 +95,8 @@ public class AuthController {
 
     @PostMapping("/resend-verification")
     public ResponseEntity<MessageResponse> resendVerification(@RequestParam String email) {
-        verificationService.sendVerification(email);
-        return ResponseEntity.ok(new MessageResponse("Verification email resent"));
+        verificationService.resendVerification(email);
+        return ResponseEntity.ok(new MessageResponse("If an unverified account exists for this email, a verification link has been sent."));
     }
 
     @GetMapping("/verify")

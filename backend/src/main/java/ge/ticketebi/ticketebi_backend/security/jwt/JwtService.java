@@ -24,6 +24,10 @@ public class JwtService {
     @Value("${app.security.jwt.access-ttl-min}") private long accessTtlMin;
     @Value("${app.security.jwt.refresh-ttl-days}") private long refreshTtlDays;
 
+    public static final String CLAIM_TYPE = "type";
+    public static final String TOKEN_TYPE_ACCESS = "access";
+    public static final String TOKEN_TYPE_REFRESH = "refresh";
+
     private SecretKey key() { return Keys.hmacShaKeyFor(secret.getBytes(StandardCharsets.UTF_8)); }
 
     public String generateAccessToken(UserDetails user) {
@@ -33,6 +37,7 @@ public class JwtService {
                 .issuer(issuer)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plus(Duration.ofMinutes(accessTtlMin))))
+                .claim(CLAIM_TYPE, TOKEN_TYPE_ACCESS)
                 .claim("roles", user.getAuthorities().stream()
                         .map(GrantedAuthority::getAuthority)
                         .toList())
@@ -47,12 +52,21 @@ public class JwtService {
                 .issuer(issuer)
                 .issuedAt(Date.from(now))
                 .expiration(Date.from(now.plus(Duration.ofDays(refreshTtlDays))))
+                .claim(CLAIM_TYPE, TOKEN_TYPE_REFRESH)
                 .signWith(key())
                 .compact();
     }
 
     public Jws<Claims> parse(String token) {
-        return Jwts.parser().verifyWith(key()).build().parseSignedClaims(token);
+        return Jwts.parser()
+                .verifyWith(key())
+                .requireIssuer(issuer)
+                .build()
+                .parseSignedClaims(token);
+    }
+
+    public boolean isAccessToken(Claims claims) {
+        return TOKEN_TYPE_ACCESS.equals(claims.get(CLAIM_TYPE, String.class));
     }
 
     public String getUsername(String token) { return parse(token).getPayload().getSubject(); }

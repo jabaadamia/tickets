@@ -39,7 +39,19 @@ class JwtServiceTest {
 
         assertThat(claims.getPayload().getSubject()).isEqualTo("user123");
         assertThat(claims.getPayload().getIssuer()).isEqualTo("ticketebi");
+        assertThat(jwtService.isAccessToken(claims.getPayload())).isTrue();
         assertThat(claims.getPayload().get("roles", List.class).contains("ROLE_CUSTOMER")).isTrue();
+    }
+
+    @Test
+    void generateRefreshToken_shouldNotBeAcceptedAsAccessToken() {
+        UserDetails user = new User("user123", "password", List.of(() -> "ROLE_CUSTOMER"));
+
+        String refreshToken = jwtService.generateRefreshToken(user);
+        Claims claims = jwtService.parse(refreshToken).getPayload();
+
+        assertThat(claims.getSubject()).isEqualTo("user123");
+        assertThat(jwtService.isAccessToken(claims)).isFalse();
     }
 
     @Test

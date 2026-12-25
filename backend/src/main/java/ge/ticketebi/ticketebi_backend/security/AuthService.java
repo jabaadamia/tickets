@@ -12,6 +12,7 @@ public interface AuthService {
     MessageResponse registerAsOrganizer(RegisterRequestDto request);
     AuthTokensDto login(LoginRequestDto request);
     void logout (RefreshTokenRequestDto request, String username);
+    void revokeRefreshTokenIfPresent(String refreshToken);
     AuthTokensDto refreshToken(RefreshTokenRequestDto request);
     AuthTokensDto issueTokens(User user);
 }

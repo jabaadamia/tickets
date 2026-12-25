@@ -7,6 +7,7 @@ import ge.ticketebi.ticketebi_backend.exceptions.ResourceNotFoundException;
 import ge.ticketebi.ticketebi_backend.repositories.UserRepository;
 import ge.ticketebi.ticketebi_backend.repositories.VerificationTokenRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,6 +22,9 @@ public class VerificationService {
     private final UserRepository userRepo;
     private final MailService mailService;
 
+    @Value("${app.frontend.url:http://localhost:3000}")
+    private String frontendUrl = "http://localhost:3000";
+
     public void sendVerification(String email) {
         User user = userRepo.findByEmail(email)
                 .orElseThrow(() -> new ResourceNotFoundException("User not found"));
@@ -29,6 +33,21 @@ public class VerificationService {
             throw new InvalidRequestException("User already verified.");
         }
 
+        issueAndSendToken(user);
+    }
+
+    public void resendVerification(String email) {
+        if (email == null || email.isBlank()) {
+            return;
+        }
+        userRepo.findByEmail(email.trim()).ifPresent(user -> {
+            if (!user.isEnabled()) {
+                issueAndSendToken(user);
+            }
+        });
+    }
+
+    private void issueAndSendToken(User user) {
         tokenRepo.deleteAllByUser(user);
 
         String token = UUID.randomUUID().toString();
@@ -39,7 +58,10 @@ public class VerificationService {
         vt.setExpiresAt(LocalDateTime.now().plusHours(24));
         tokenRepo.save(vt);
 
-        String link = "http://localhost:8080/api/auth/verify?token=" + token;
+        String baseUrl = frontendUrl.endsWith("/")
+                ? frontendUrl.substring(0, frontendUrl.length() - 1)
+                : frontendUrl;
+        String link = baseUrl + "/auth/verify?token=" + token;
         mailService.sendVerificationEmail(user.getEmail(), link);
     }
 

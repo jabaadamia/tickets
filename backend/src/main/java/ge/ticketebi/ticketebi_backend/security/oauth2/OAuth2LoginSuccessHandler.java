@@ -3,6 +3,7 @@ package ge.ticketebi.ticketebi_backend.security.oauth2;
 import ge.ticketebi.ticketebi_backend.domain.entities.User;
 import ge.ticketebi.ticketebi_backend.domain.dto.auth.AuthTokensDto;
 import ge.ticketebi.ticketebi_backend.security.AuthService;
+import ge.ticketebi.ticketebi_backend.security.RefreshTokenCookieHelper;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -14,14 +15,13 @@ import org.springframework.security.web.authentication.SimpleUrlAuthenticationSu
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
-import java.util.concurrent.TimeUnit;
 
 @Component
 @RequiredArgsConstructor
 public class OAuth2LoginSuccessHandler extends SimpleUrlAuthenticationSuccessHandler {
 
     private final AuthService authService;
-    @Value("${app.security.jwt.refresh-ttl-days}") private long refreshTtlDays;
+    private final RefreshTokenCookieHelper cookieHelper;
     @Value("${app.oauth2.redirect-url}") private String redirectUrl;
 
     @Override
@@ -36,13 +36,7 @@ public class OAuth2LoginSuccessHandler extends SimpleUrlAuthenticationSuccessHan
 
         AuthTokensDto tokens = authService.issueTokens(user);
 
-        ResponseCookie refreshTokenCookie = ResponseCookie.from("refreshToken", tokens.getRefreshToken())
-                .httpOnly(true)
-                .secure(false) // set to true in production
-                .path("/api/auth")
-                .maxAge(TimeUnit.DAYS.toSeconds(refreshTtlDays))
-                .sameSite("Strict")
-                .build();
+        ResponseCookie refreshTokenCookie = cookieHelper.buildRefreshTokenCookie(tokens.getRefreshToken());
 
         response.addHeader(HttpHeaders.SET_COOKIE, refreshTokenCookie.toString());
 
