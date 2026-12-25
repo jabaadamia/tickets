@@ -103,6 +103,10 @@ next-env.d.ts
 *.iml
 *.iws
 .vscode/
+.classpath
+.project
+.factorypath
+.settings/
 
 # Docker
 .docker/

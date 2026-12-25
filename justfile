@@ -1,4 +1,4 @@
-set shell := ["powershell.exe", "-c"]
+set windows-shell := ["powershell.exe", "-c"]
 
 # Default command: help lists commands
 default: help
@@ -45,7 +45,7 @@ db:
 # Cleans the Maven build directory to prevent "ghost" class file issues.
 clean:
     @echo "Cleaning Maven build directory..."
-    cd backend; mvn clean
+    cd backend && ./mvnw clean
 
 # A convenient alias to rebuild and restart the dev environment from a clean slate.
 restart: clean dev
