@@ -42,6 +42,11 @@ db:
     @echo "Starting psql shell for tickets db..."
     docker exec -it ticket-platform-db psql -U postgres -d tickets
 
+# Seeds realistic upcoming demo events, venues, categories, and ticket tiers
+seed:
+    @echo "Seeding realistic demo events into PostgreSQL..."
+    docker exec -i ticket-platform-db psql -U postgres -d tickets < backend/seed-demo.sql
+
 # Cleans the Maven build directory to prevent "ghost" class file issues.
 clean:
     @echo "Cleaning Maven build directory..."
