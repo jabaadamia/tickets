@@ -314,7 +314,15 @@ public class EventServiceImpl implements EventService {
             dto.setAvailableTickets(0);
             return;
         }
-        BigDecimal minPrice = ticketTypes.stream()
+        BigDecimal minAvailablePrice = ticketTypes.stream()
+                .filter(tt -> tt.getAvailableQuantity() > 0)
+                .map(TicketTypeEntity::getPrice)
+                .filter(Objects::nonNull)
+                .min(Comparator.naturalOrder())
+                .orElse(null);
+        BigDecimal minPrice = minAvailablePrice != null
+                ? minAvailablePrice
+                : ticketTypes.stream()
                 .map(TicketTypeEntity::getPrice)
                 .filter(Objects::nonNull)
                 .min(Comparator.naturalOrder())
