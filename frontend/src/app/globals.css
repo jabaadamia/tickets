@@ -1,21 +1,285 @@
 @import "tailwindcss";
 
 :root {
-  --primaryDark: #161b33;
-  --secondaryDark: #374151;
-  --primaryRed: #ba2b2b;
+  --background: #D4C4AE;       /* Unbleached recycled chipboard canvas */
+  --card: #FDFBF0;             /* Heavy porous Riso paper stock */
+  --card-dark: #1C1F22;        /* Overprinted carbon black ink */
+  --popover: #FAF6E8;          /* Elevated paper sheet */
+  --foreground: #121416;       /* Deep soy-ink black */
+  --muted: #C4B29A;            /* Recessed pressed pulp */
+  --muted-foreground: #5E564C; /* Aged kraft ink */
+  --border: #A3937C;           /* Perforated hairline / craft edge */
+
+  --primary: #FF3B70;          /* Fluorescent Riso pink foil */
+  --primary-foreground: #FFFFFF;
+  --secondary: #1F45DB;        /* Deep cobalt soy ink */
+  --secondary-foreground: #FDFBF0;
+  --accent: #D9F334;           /* High-voltage chartreuse foil */
+  --destructive: #E03131;      /* Red rubber-stamp ink */
+
+  --radius: 0.375rem;          /* Crisp die-cut corners */
+  --font-sans: var(--font-space-grotesk), "Space Grotesk", "Inter", system-ui, sans-serif;
+  --font-serif: var(--font-newsreader), "Newsreader", Georgia, serif;
+  --font-mono: var(--font-jetbrains-mono), "JetBrains Mono", monospace;
 }
 
 @theme inline {
-  --font-size-base: 16px;
-  --font-size-lg: 18px;
-  --font-size-sm: 14px;
-  --font-sans: 'Helvetica Neue', Helvetica, Arial, sans-serif;
-  --color-PrimaryDark: var(--primaryDark);
-  --color-SecondaryDark: var(--secondaryDark);
-  --color-primaryRed: var(--primaryRed);
+  --color-background: var(--background);
+  --color-card: var(--card);
+  --color-card-dark: var(--card-dark);
+  --color-popover: var(--popover);
+  --color-foreground: var(--foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-border: var(--border);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-accent: var(--accent);
+  --color-destructive: var(--destructive);
+
+  --radius-sm: calc(var(--radius) - 2px);
+  --radius-md: var(--radius);
+  --radius-lg: calc(var(--radius) + 2px);
+
+  --font-sans: var(--font-sans);
+  --font-serif: var(--font-serif);
+  --font-mono: var(--font-mono);
 }
 
-body {
-  font-family: Arial, Helvetica, sans-serif;
+@layer base {
+  html {
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+  }
+
+  body {
+    position: relative;
+    background-color: var(--background);
+    color: var(--foreground);
+    font-family: var(--font-sans);
+    line-height: 1.55;
+    overflow-x: hidden;
+  }
+
+  /* Subtle fibrous chipboard grain overlay */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    pointer-events: none;
+    z-index: 40;
+    opacity: 0.05;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23n)' opacity='1'/%3E%3C/svg%3E");
+    mix-blend-mode: multiply;
+  }
+
+  h1, h2, h3, h4 {
+    letter-spacing: -0.025em;
+    font-weight: 700;
+    color: var(--foreground);
+  }
+
+  ::selection {
+    background-color: var(--accent);
+    color: var(--foreground);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--primary);
+    outline-offset: 2px;
+  }
+}
+
+/* Tactile print-shop material utilities */
+.riso-card {
+  background-color: var(--card);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 2px 2px 0 color-mix(in srgb, var(--foreground) 14%, transparent);
+}
+
+.riso-card-interactive {
+  background-color: var(--card);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: 2px 2px 0 color-mix(in srgb, var(--foreground) 14%, transparent);
+  transition: transform 140ms ease, box-shadow 140ms ease, border-color 140ms ease;
+}
+
+.riso-card-interactive:hover {
+  transform: translate(-1px, -1px);
+  border-color: var(--foreground);
+  box-shadow: 3px 3px 0 color-mix(in srgb, var(--foreground) 22%, transparent);
+}
+
+.riso-card-interactive:active {
+  transform: translateY(1px);
+  box-shadow: 1px 1px 0 color-mix(in srgb, var(--foreground) 18%, transparent);
+}
+
+.riso-card-dark {
+  background-color: var(--card-dark);
+  color: var(--card);
+  border: 1px solid var(--foreground);
+  border-radius: var(--radius);
+  box-shadow: 2px 2px 0 color-mix(in srgb, var(--foreground) 24%, transparent);
+}
+
+/* Hot-stamped fluorescent foil controls */
+.foil-pink {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--primary);
+  color: var(--primary-foreground);
+  border: 1px solid color-mix(in srgb, var(--foreground) 30%, var(--primary));
+  box-shadow: 2px 2px 0 color-mix(in srgb, var(--foreground) 28%, transparent);
+  transition: transform 130ms ease, filter 130ms ease, box-shadow 130ms ease;
+}
+
+.foil-pink::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    color-mix(in srgb, var(--primary-foreground) 28%, transparent) 48%,
+    transparent 74%
+  );
+  transform: translateX(-120%);
+  transition: transform 320ms ease;
+  pointer-events: none;
+}
+
+.foil-pink:hover::after {
+  transform: translateX(120%);
+}
+
+.foil-pink:hover {
+  filter: brightness(1.04);
+}
+
+.foil-pink:active {
+  transform: translateY(1px);
+  box-shadow: 1px 1px 0 color-mix(in srgb, var(--foreground) 25%, transparent);
+}
+
+.foil-accent {
+  position: relative;
+  overflow: hidden;
+  background-color: var(--accent);
+  color: var(--foreground);
+  border: 1px solid var(--foreground);
+  box-shadow: 2px 2px 0 color-mix(in srgb, var(--foreground) 24%, transparent);
+  transition: transform 130ms ease, filter 130ms ease, box-shadow 130ms ease;
+}
+
+.foil-accent::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 20%,
+    color-mix(in srgb, var(--card) 45%, transparent) 48%,
+    transparent 74%
+  );
+  transform: translateX(-120%);
+  transition: transform 320ms ease;
+  pointer-events: none;
+}
+
+.foil-accent:hover::after {
+  transform: translateX(120%);
+}
+
+.foil-accent:active {
+  transform: translateY(1px);
+  box-shadow: 1px 1px 0 color-mix(in srgb, var(--foreground) 22%, transparent);
+}
+
+/* Recessed pressed-paper form input slot */
+.riso-slot {
+  background-color: var(--popover);
+  color: var(--foreground);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  box-shadow: inset 0 1px 2px color-mix(in srgb, var(--foreground) 8%, transparent);
+  transition: border-color 130ms ease, background-color 130ms ease;
+}
+
+.riso-slot:hover {
+  border-color: var(--muted-foreground);
+}
+
+.riso-slot:focus {
+  border-color: var(--foreground);
+  background-color: var(--card);
+}
+
+/* Rubber-stamp badge / print mark */
+.riso-stamp {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  border-width: 1px;
+  border-style: solid;
+  border-radius: calc(var(--radius) - 2px);
+}
+
+/* Semicircular die-cut tear-notch perforation divider */
+.riso-tear-divider {
+  position: relative;
+  border-top: 1px dashed var(--border);
+}
+
+.riso-tear-divider::before,
+.riso-tear-divider::after {
+  content: "";
+  position: absolute;
+  top: -8px;
+  width: 15px;
+  height: 15px;
+  border-radius: 9999px;
+  background-color: var(--background);
+  border: 1px solid var(--border);
+  pointer-events: none;
+}
+
+.riso-tear-divider::before {
+  left: -8px;
+}
+
+.riso-tear-divider::after {
+  right: -8px;
+}
+
+/* Print-shop photo treatment */
+.riso-photo-frame {
+  position: relative;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  background-color: var(--muted);
+}
+
+.riso-photo-frame::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0.06;
+  background-image: radial-gradient(var(--foreground) 0.6px, transparent 0.6px);
+  background-size: 4px 4px;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
 }
