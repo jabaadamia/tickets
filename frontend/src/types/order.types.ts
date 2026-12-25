@@ -55,6 +55,7 @@ export interface OrderResponse {
   createdAt: string;
   updatedAt: string;
   expiresAt: string | null;
+  expiresInSeconds?: number | null;
   eventId?: number | null;
   eventTitle?: string | null;
   eventDate?: string | null;

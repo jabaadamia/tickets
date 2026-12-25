@@ -33,30 +33,57 @@ interface OrderViewProps {
 
 type PaymentMethod = "card" | "bog" | "tbc";
 
-function useCountdown(expiresAt: string | null, enabled: boolean) {
-  const [remainingMs, setRemainingMs] = useState<number | null>(() => {
-    if (!expiresAt || !enabled) return null;
-    return Math.max(0, new Date(expiresAt).getTime() - Date.now());
+function useCountdown(
+  expiresInSeconds: number | null | undefined,
+  expiresAt: string | null,
+  enabled: boolean
+) {
+  const [remainingSec, setRemainingSec] = useState<number | null>(() => {
+    if (!enabled) return null;
+    if (typeof expiresInSeconds === "number") {
+      return Math.max(0, expiresInSeconds);
+    }
+    if (!expiresAt) return null;
+    // Fallback: treat timezone-naive ISO timestamp from backend as UTC
+    const normalized = /(?:Z|[+-]\d{2}:\d{2})$/.test(expiresAt)
+      ? expiresAt
+      : `${expiresAt}Z`;
+    return Math.max(0, Math.ceil((new Date(normalized).getTime() - Date.now()) / 1000));
   });
 
   useEffect(() => {
-    if (!expiresAt || !enabled) {
-      setRemainingMs(null);
+    if (!enabled) {
+      setRemainingSec(null);
       return;
     }
-    const target = new Date(expiresAt).getTime();
-    const tick = () => setRemainingMs(Math.max(0, target - Date.now()));
+
+    let deadlineMs: number | null = null;
+    if (typeof expiresInSeconds === "number") {
+      deadlineMs = Date.now() + Math.max(0, expiresInSeconds) * 1000;
+    } else if (expiresAt) {
+      const normalized = /(?:Z|[+-]\d{2}:\d{2})$/.test(expiresAt)
+        ? expiresAt
+        : `${expiresAt}Z`;
+      deadlineMs = new Date(normalized).getTime();
+    }
+
+    if (deadlineMs === null || Number.isNaN(deadlineMs)) {
+      setRemainingSec(null);
+      return;
+    }
+
+    const target = deadlineMs;
+    const tick = () => setRemainingSec(Math.max(0, Math.ceil((target - Date.now()) / 1000)));
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
-  }, [expiresAt, enabled]);
+  }, [expiresInSeconds, expiresAt, enabled]);
 
-  if (remainingMs === null) return { expired: false, formatted: null };
-  const totalSec = Math.ceil(remainingMs / 1000);
-  const mins = Math.floor(totalSec / 60);
-  const secs = totalSec % 60;
+  if (remainingSec === null) return { expired: false, formatted: null };
+  const mins = Math.floor(remainingSec / 60);
+  const secs = remainingSec % 60;
   return {
-    expired: remainingMs <= 0,
+    expired: remainingSec <= 0,
     formatted: `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`,
   };
 }
@@ -70,7 +97,11 @@ export default function OrderView({ order: initialOrder }: OrderViewProps) {
   const [error, setError] = useState<string | null>(null);
 
   const isDraft = order.status === "DRAFT";
-  const { expired, formatted: countdown } = useCountdown(order.expiresAt, isDraft);
+  const { expired, formatted: countdown } = useCountdown(
+    order.expiresInSeconds,
+    order.expiresAt,
+    isDraft
+  );
   const imageUrl = resolveMediaUrl(order.eventThumbnailUrl);
 
   const handleConfirm = async () => {

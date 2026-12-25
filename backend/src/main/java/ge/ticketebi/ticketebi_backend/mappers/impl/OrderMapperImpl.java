@@ -6,9 +6,12 @@ import ge.ticketebi.ticketebi_backend.domain.dto.TicketResponse;
 import ge.ticketebi.ticketebi_backend.domain.entities.EventEntity;
 import ge.ticketebi.ticketebi_backend.domain.entities.OrderEntity;
 import ge.ticketebi.ticketebi_backend.domain.entities.OrderItemEntity;
+import ge.ticketebi.ticketebi_backend.domain.entities.OrderStatus;
 import ge.ticketebi.ticketebi_backend.mappers.Mapper;
 import org.springframework.stereotype.Component;
 
+import java.time.Duration;
+import java.time.LocalDateTime;
 import java.util.List;
 
 @Component
@@ -35,6 +38,10 @@ public class OrderMapperImpl implements Mapper<OrderEntity, OrderResponse> {
                 .toList();
 
         EventEntity event = resolveEvent(order);
+        Long expiresInSeconds = null;
+        if (order.getStatus() == OrderStatus.DRAFT && order.getExpiresAt() != null) {
+            expiresInSeconds = Math.max(0L, Duration.between(LocalDateTime.now(), order.getExpiresAt()).getSeconds());
+        }
 
         return OrderResponse.builder()
                 .id(order.getId())
@@ -46,6 +53,7 @@ public class OrderMapperImpl implements Mapper<OrderEntity, OrderResponse> {
                 .createdAt(order.getCreatedAt())
                 .updatedAt(order.getUpdatedAt())
                 .expiresAt(order.getExpiresAt())
+                .expiresInSeconds(expiresInSeconds)
                 .eventId(event != null ? event.getId() : null)
                 .eventTitle(event != null ? event.getTitle() : null)
                 .eventDate(event != null ? event.getDate() : null)
