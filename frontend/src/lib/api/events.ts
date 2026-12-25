@@ -9,8 +9,22 @@ import {
   TicketTypeUpdateRequest,
 } from "@/types";
 
-export const getEvents = async (): Promise<Event[]> => {
-  const response = await apiClient.get<Event[]>(`/events`);
+export interface EventQueryParams {
+  q?: string;
+  category?: string;
+  city?: string;
+  from?: string;
+  to?: string;
+  sort?: "date_asc" | "date_desc" | "price_asc" | "price_desc" | "newest";
+}
+
+export const getEvents = async (params?: EventQueryParams): Promise<Event[]> => {
+  const cleanParams = params
+    ? Object.fromEntries(
+        Object.entries(params).filter(([, v]) => v !== undefined && v !== "")
+      )
+    : undefined;
+  const response = await apiClient.get<Event[]>(`/events`, { params: cleanParams });
   return response.data;
 };
 
