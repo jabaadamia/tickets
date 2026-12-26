@@ -77,7 +77,7 @@ export default function OrderCard({ order }: OrderCardProps) {
         </p>
         <span className="inline-flex items-center gap-1 text-xs font-semibold text-foreground group-hover:text-primary transition-colors">
           <span>
-            {order.status === "DRAFT"
+            {order.status === "DRAFT" || order.status === "PENDING"
               ? "Complete checkout"
               : order.status === "CONFIRMED"
               ? "View tickets"

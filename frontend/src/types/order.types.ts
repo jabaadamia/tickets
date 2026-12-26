@@ -45,6 +45,12 @@ export interface TicketResponse {
   orderNumber?: string | null;
 }
 
+export interface CheckoutSessionResponse {
+  provider: "STRIPE" | "MOCK" | string;
+  sessionId?: string | null;
+  checkoutUrl?: string | null;
+}
+
 export interface OrderResponse {
   id: number;
   orderNumber: string;
@@ -56,6 +62,8 @@ export interface OrderResponse {
   updatedAt: string;
   expiresAt: string | null;
   expiresInSeconds?: number | null;
+  paymentProvider?: string | null;
+  paidAt?: string | null;
   eventId?: number | null;
   eventTitle?: string | null;
   eventDate?: string | null;

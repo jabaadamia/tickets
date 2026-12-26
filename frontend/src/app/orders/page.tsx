@@ -15,6 +15,7 @@ type OrderFilter = "ALL" | "DRAFT" | "CONFIRMED" | "CANCELLED";
 
 function matchesFilter(status: OrderStatus, filter: OrderFilter): boolean {
   if (filter === "ALL") return true;
+  if (filter === "DRAFT") return status === "DRAFT" || status === "PENDING";
   if (filter === "CONFIRMED") return status === "CONFIRMED" || status === "COMPLETED";
   if (filter === "CANCELLED") return status === "CANCELLED" || status === "REFUNDED";
   return status === filter;
@@ -46,7 +47,9 @@ function MyOrdersContent() {
   const counts = useMemo(
     () => ({
       ALL: orders.length,
-      DRAFT: orders.filter((o) => o.status === "DRAFT").length,
+      DRAFT: orders.filter(
+        (o) => o.status === "DRAFT" || o.status === "PENDING"
+      ).length,
       CONFIRMED: orders.filter(
         (o) => o.status === "CONFIRMED" || o.status === "COMPLETED"
       ).length,

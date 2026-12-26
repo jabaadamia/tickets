@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { Suspense, useEffect, useState } from "react";
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { Receipt } from "lucide-react";
@@ -77,7 +77,17 @@ function OrderDetailContent() {
 export default function OrderPage() {
   return (
     <AuthGuard>
-      <OrderDetailContent />
+      <Suspense
+        fallback={
+          <div className="max-w-5xl mx-auto px-4 sm:px-6 py-8 space-y-6">
+            <Skeleton className="h-5 w-36" />
+            <Skeleton className="h-10 w-64" />
+            <Skeleton className="h-72 w-full" />
+          </div>
+        }
+      >
+        <OrderDetailContent />
+      </Suspense>
     </AuthGuard>
   );
 }

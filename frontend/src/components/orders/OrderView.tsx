@@ -1,13 +1,14 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   ArrowLeft,
   Calendar,
   Clock,
-  CreditCard,
+  Lock,
   Mail,
   MapPin,
   QrCode,
@@ -16,10 +17,17 @@ import {
   AlertTriangle,
   ArrowRight,
   CheckCircle2,
+  Loader2,
+  Info,
 } from "lucide-react";
 import { toast } from "sonner";
 import { OrderResponse } from "@/types";
-import { confirmOrder, cancelOrder } from "@/lib/api/orders";
+import {
+  cancelOrder,
+  confirmOrder,
+  createCheckoutSession,
+  verifyOrderPayment,
+} from "@/lib/api/orders";
 import { getErrorMessage, resolveMediaUrl } from "@/lib/api/client";
 import { formatCurrency, formatDate } from "@/lib/formatters";
 import { OrderStatusBadge } from "./OrderStatusBadge";
@@ -30,8 +38,6 @@ import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 interface OrderViewProps {
   order: OrderResponse;
 }
-
-type PaymentMethod = "card" | "bog" | "tbc";
 
 function useCountdown(
   expiresInSeconds: number | null | undefined,
@@ -44,11 +50,13 @@ function useCountdown(
       return Math.max(0, expiresInSeconds);
     }
     if (!expiresAt) return null;
-    // Fallback: treat timezone-naive ISO timestamp from backend as UTC
     const normalized = /(?:Z|[+-]\d{2}:\d{2})$/.test(expiresAt)
       ? expiresAt
       : `${expiresAt}Z`;
-    return Math.max(0, Math.ceil((new Date(normalized).getTime() - Date.now()) / 1000));
+    return Math.max(
+      0,
+      Math.ceil((new Date(normalized).getTime() - Date.now()) / 1000)
+    );
   });
 
   useEffect(() => {
@@ -73,7 +81,8 @@ function useCountdown(
     }
 
     const target = deadlineMs;
-    const tick = () => setRemainingSec(Math.max(0, Math.ceil((target - Date.now()) / 1000)));
+    const tick = () =>
+      setRemainingSec(Math.max(0, Math.ceil((target - Date.now()) / 1000)));
     tick();
     const id = setInterval(tick, 1000);
     return () => clearInterval(id);
@@ -89,34 +98,113 @@ function useCountdown(
 }
 
 export default function OrderView({ order: initialOrder }: OrderViewProps) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const paymentParam = searchParams.get("payment");
+  const sessionIdParam = searchParams.get("session_id");
+
   const [order, setOrder] = useState<OrderResponse>(initialOrder);
-  const [paymentMethod, setPaymentMethod] = useState<PaymentMethod>("card");
-  const [isConfirming, setIsConfirming] = useState(false);
+  const [isPaying, setIsPaying] = useState(false);
+  const [isVerifying, setIsVerifying] = useState(false);
   const [isCancelling, setIsCancelling] = useState(false);
   const [showCancelModal, setShowCancelModal] = useState(false);
+  const [cancelledNotice, setCancelledNotice] = useState(
+    paymentParam === "cancelled"
+  );
   const [error, setError] = useState<string | null>(null);
+  const verifiedRef = useRef(false);
 
-  const isDraft = order.status === "DRAFT";
+  const isPayable = order.status === "DRAFT" || order.status === "PENDING";
   const { expired, formatted: countdown } = useCountdown(
     order.expiresInSeconds,
     order.expiresAt,
-    isDraft
+    isPayable
   );
   const imageUrl = resolveMediaUrl(order.eventThumbnailUrl);
 
-  const handleConfirm = async () => {
-    setIsConfirming(true);
+  // Verify Stripe Checkout Session automatically when redirected back with ?payment=success
+  useEffect(() => {
+    if (
+      paymentParam !== "success" ||
+      verifiedRef.current ||
+      order.status === "CONFIRMED" ||
+      order.status === "COMPLETED"
+    ) {
+      return;
+    }
+    verifiedRef.current = true;
+
+    const runVerification = async () => {
+      setIsVerifying(true);
+      setError(null);
+      try {
+        const updated = await verifyOrderPayment(order.id, sessionIdParam);
+        setOrder(updated);
+        if (updated.status === "CONFIRMED" || updated.status === "COMPLETED") {
+          toast.success("Payment verified! Your QR tickets are ready.");
+        } else {
+          setError(
+            "Payment has not settled yet. If you completed checkout, click Check Payment Status below."
+          );
+        }
+        router.replace(`/orders/${order.id}`);
+      } catch (err) {
+        const msg = getErrorMessage(
+          err,
+          "Could not verify payment status. Please try again."
+        );
+        setError(msg);
+        toast.error(msg);
+      } finally {
+        setIsVerifying(false);
+      }
+    };
+
+    void runVerification();
+  }, [order.id, order.status, paymentParam, router, sessionIdParam]);
+
+  const handleCheckout = async () => {
+    setIsPaying(true);
     setError(null);
+    setCancelledNotice(false);
     try {
-      const updated = await confirmOrder(order.id);
-      setOrder(updated);
+      const session = await createCheckoutSession(order.id);
+      if (session.provider === "STRIPE" && session.checkoutUrl) {
+        window.location.href = session.checkoutUrl;
+        return;
+      }
+      // Fallback when Stripe key is not configured on backend
+      const confirmed = await confirmOrder(order.id);
+      setOrder(confirmed);
       toast.success("Order confirmed! Your QR tickets are ready.");
     } catch (err) {
-      const msg = getErrorMessage(err, "Could not confirm order. Please try again.");
+      const msg = getErrorMessage(
+        err,
+        "Could not start checkout. Please try again."
+      );
+      setError(msg);
+      toast.error(msg);
+      setIsPaying(false);
+    }
+  };
+
+  const handleManualVerify = async () => {
+    setIsVerifying(true);
+    setError(null);
+    try {
+      const updated = await verifyOrderPayment(order.id, sessionIdParam);
+      setOrder(updated);
+      if (updated.status === "CONFIRMED" || updated.status === "COMPLETED") {
+        toast.success("Payment confirmed! Your QR tickets are ready.");
+      } else {
+        toast.info("Payment is still pending. Complete checkout on Stripe to continue.");
+      }
+    } catch (err) {
+      const msg = getErrorMessage(err, "Could not verify payment status.");
       setError(msg);
       toast.error(msg);
     } finally {
-      setIsConfirming(false);
+      setIsVerifying(false);
     }
   };
 
@@ -127,9 +215,13 @@ export default function OrderView({ order: initialOrder }: OrderViewProps) {
       const updated = await cancelOrder(order.id);
       setOrder(updated);
       setShowCancelModal(false);
+      setCancelledNotice(false);
       toast.success("Reservation cancelled and tickets released.");
     } catch (err) {
-      const msg = getErrorMessage(err, "Could not cancel order. Please try again.");
+      const msg = getErrorMessage(
+        err,
+        "Could not cancel order. Please try again."
+      );
       setError(msg);
       toast.error(msg);
     } finally {
@@ -154,7 +246,7 @@ export default function OrderView({ order: initialOrder }: OrderViewProps) {
         <div>
           <div className="flex items-center gap-2.5 flex-wrap">
             <h1 className="text-2xl sm:text-3xl font-bold tracking-tight">
-              {isDraft ? "Complete Checkout" : "Order Summary"}
+              {isPayable ? "Complete Checkout" : "Order Summary"}
             </h1>
             <OrderStatusBadge status={order.status} />
           </div>
@@ -164,10 +256,47 @@ export default function OrderView({ order: initialOrder }: OrderViewProps) {
         </div>
       </div>
 
+      {/* Verifying return banner */}
+      {isVerifying && (
+        <div
+          role="status"
+          className="riso-card p-5 flex items-center gap-3.5 border-secondary/40 bg-popover"
+        >
+          <Loader2
+            className="h-5 w-5 animate-spin text-secondary shrink-0"
+            aria-hidden="true"
+          />
+          <div>
+            <p className="font-semibold text-sm">
+              Verifying payment with Stripe...
+            </p>
+            <p className="text-xs text-muted-foreground">
+              Confirming your transaction and generating your signed QR tickets.
+            </p>
+          </div>
+        </div>
+      )}
+
+      {/* Returned from Stripe Cancel */}
+      {cancelledNotice && isPayable && !expired && (
+        <div
+          role="status"
+          className="riso-card p-4 flex items-start gap-3 bg-popover"
+        >
+          <Info
+            className="h-4 w-4 text-secondary shrink-0 mt-0.5"
+            aria-hidden="true"
+          />
+          <p className="text-xs text-foreground/85 leading-relaxed">
+            Stripe checkout was cancelled. Your seats are still held until the
+            countdown ends — you can resume payment anytime before it expires.
+          </p>
+        </div>
+      )}
+
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
         {/* Left: Event & Itemized Receipt + Tickets */}
         <div className="lg:col-span-7 space-y-6">
-          {/* Event Banner Card */}
           {order.eventTitle && (
             <div className="riso-card p-4 flex items-center gap-4">
               <div className="relative h-16 w-24 shrink-0 rounded-[var(--radius-sm)] overflow-hidden bg-muted border border-border">
@@ -219,11 +348,11 @@ export default function OrderView({ order: initialOrder }: OrderViewProps) {
 
           {/* Itemized Receipt */}
           <div className="riso-card overflow-hidden">
-            <div className="px-5 py-3.5 bg-popover border-b border-border flex items-center justify-between">
+            <div className="px-5 py-3.5 bg-popover border-b border-border flex items-center justify-between gap-2">
               <h2 className="text-sm font-bold">Order Items</h2>
-              <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground">
-                <Mail className="h-3.5 w-3.5" aria-hidden="true" />
-                {order.contactEmail}
+              <span className="inline-flex items-center gap-1.5 text-xs text-muted-foreground truncate">
+                <Mail className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span className="truncate">{order.contactEmail}</span>
               </span>
             </div>
 
@@ -321,9 +450,9 @@ export default function OrderView({ order: initialOrder }: OrderViewProps) {
             )}
         </div>
 
-        {/* Right: Checkout Action Panel or Status Summary */}
+        {/* Right: Stripe Checkout Panel or Status Summary */}
         <aside className="lg:col-span-5 space-y-4">
-          {isDraft ? (
+          {isPayable ? (
             <div className="riso-card overflow-hidden">
               {/* Countdown Header */}
               <div
@@ -380,50 +509,13 @@ export default function OrderView({ order: initialOrder }: OrderViewProps) {
                   </div>
                 ) : (
                   <>
-                    {/* Simulated Payment Method Selector */}
-                    <div className="space-y-2.5">
-                      <div className="flex items-center justify-between">
-                        <p className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">
-                          Payment Method
-                        </p>
-                        <Badge variant="default">Demo Mode</Badge>
-                      </div>
-
-                      <div className="grid grid-cols-3 gap-2">
-                        {[
-                          { id: "card" as const, label: "Card" },
-                          { id: "bog" as const, label: "BOG Pay" },
-                          { id: "tbc" as const, label: "TBC Pay" },
-                        ].map((m) => {
-                          const active = paymentMethod === m.id;
-                          return (
-                            <button
-                              key={m.id}
-                              type="button"
-                              onClick={() => setPaymentMethod(m.id)}
-                              className={`h-10 rounded-[var(--radius)] border text-xs font-semibold transition-colors cursor-pointer ${
-                                active
-                                  ? "border-foreground bg-card-dark text-card"
-                                  : "border-border bg-popover text-foreground hover:border-foreground/40"
-                              }`}
-                            >
-                              {m.label}
-                            </button>
-                          );
-                        })}
-                      </div>
-
-                      <div className="rounded-[var(--radius)] border border-border bg-popover p-3.5 text-xs text-muted-foreground flex items-start gap-2.5">
-                        <CreditCard
-                          className="h-4 w-4 shrink-0 mt-0.5 text-foreground"
-                          aria-hidden="true"
-                        />
-                        <p className="leading-relaxed">
-                          Simulated checkout enabled — clicking pay confirms your
-                          reservation and issues signed QR tickets immediately without
-                          charging a real card.
-                        </p>
-                      </div>
+                    <div className="space-y-2">
+                      <h2 className="text-sm font-bold">Secure Payment</h2>
+                      <p className="text-xs text-muted-foreground leading-relaxed">
+                        You&apos;ll be redirected to Stripe&apos;s encrypted checkout
+                        page to complete your payment in GEL. Tickets are issued
+                        immediately upon confirmation.
+                      </p>
                     </div>
 
                     {error && (
@@ -440,27 +532,54 @@ export default function OrderView({ order: initialOrder }: OrderViewProps) {
                         variant="primary"
                         size="lg"
                         fullWidth
-                        onClick={handleConfirm}
-                        isLoading={isConfirming}
-                        loadingText="Confirming & issuing QR passes..."
+                        onClick={handleCheckout}
+                        disabled={isVerifying}
+                        isLoading={isPaying}
+                        loadingText="Redirecting to Stripe..."
                       >
-                        Pay {formatCurrency(order.totalAmount)} &amp; Issue Tickets
+                        <Lock className="h-4 w-4" aria-hidden="true" />
+                        <span>
+                          {order.status === "PENDING"
+                            ? `Resume Payment · ${formatCurrency(order.totalAmount)}`
+                            : `Pay ${formatCurrency(order.totalAmount)}`}
+                        </span>
                       </Button>
+
+                      {order.status === "PENDING" && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          fullWidth
+                          onClick={handleManualVerify}
+                          isLoading={isVerifying}
+                          loadingText="Checking payment..."
+                        >
+                          I Already Paid — Verify Status
+                        </Button>
+                      )}
 
                       <Button
                         variant="outline"
                         fullWidth
                         onClick={() => setShowCancelModal(true)}
-                        disabled={isConfirming}
+                        disabled={isPaying || isVerifying}
                       >
                         Cancel Reservation
                       </Button>
                     </div>
 
-                    <p className="text-[11px] text-muted-foreground flex items-center justify-center gap-1.5">
-                      <ShieldCheck className="h-3.5 w-3.5 text-secondary" aria-hidden="true" />
-                      <span>QR passes emailed to {order.contactEmail}</span>
-                    </p>
+                    <div className="pt-2 border-t border-border flex items-center justify-between text-[11px] text-muted-foreground">
+                      <span className="inline-flex items-center gap-1">
+                        <ShieldCheck
+                          className="h-3.5 w-3.5 text-secondary"
+                          aria-hidden="true"
+                        />
+                        Powered by Stripe
+                      </span>
+                      <span className="truncate max-w-[180px]">
+                        QR sent to {order.contactEmail}
+                      </span>
+                    </div>
                   </>
                 )}
               </div>
@@ -473,14 +592,20 @@ export default function OrderView({ order: initialOrder }: OrderViewProps) {
                     <CheckCircle2 className="h-5 w-5" aria-hidden="true" />
                   </div>
                   <div>
-                    <h2 className="font-bold text-base">Order Confirmed</h2>
+                    <h2 className="font-bold text-base">Payment Confirmed</h2>
                     <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
-                      Your QR tickets have been issued and sent to{" "}
+                      Your QR tickets have been issued and emailed to{" "}
                       <span className="font-mono text-foreground">
                         {order.contactEmail}
                       </span>
                       .
                     </p>
+                    {order.paidAt && (
+                      <p className="font-mono text-[11px] text-muted-foreground mt-1.5 tabular-nums">
+                        Paid {formatDate(order.paidAt)}
+                        {order.paymentProvider ? ` · ${order.paymentProvider}` : ""}
+                      </p>
+                    )}
                   </div>
                 </div>
               ) : (
