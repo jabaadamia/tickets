@@ -11,7 +11,9 @@ import ge.ticketebi.ticketebi_backend.repositories.TicketRepository;
 import ge.ticketebi.ticketebi_backend.repositories.TicketTypeRepository;
 import ge.ticketebi.ticketebi_backend.security.qr.QrTokenService;
 import ge.ticketebi.ticketebi_backend.services.OrderService;
+import ge.ticketebi.ticketebi_backend.services.PaymentGateway;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
@@ -26,6 +28,7 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 @Transactional
+@Slf4j
 public class OrderServiceImpl implements OrderService {
 
     private final OrderRepository orderRepository;
@@ -35,9 +38,13 @@ public class OrderServiceImpl implements OrderService {
     private final QrTokenService qrTokenService;
     private final ApplicationEventPublisher eventPublisher;
     private final OrderExpirationService orderExpirationService;
+    private final PaymentGateway paymentGateway;
 
     @Value("${app.orders.draft-reservation-minutes:10}")
     private long draftReservationMinutes = 10;
+
+    @Value("${app.frontend.url:http://localhost:3000}")
+    private String frontendUrl = "http://localhost:3000";
 
     @Override
     public OrderResponse createDraftOrder(CreateOrderRequest request, User user) {
@@ -121,7 +128,136 @@ public class OrderServiceImpl implements OrderService {
     }
 
     @Override
+    public CheckoutSessionResponse createCheckoutSession(Long orderId, User user) {
+        orderExpirationService.expireDraftOrders();
+
+        OrderEntity order = orderRepository.findByIdAndUserForUpdate(orderId, user)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+
+        if (order.getStatus() == OrderStatus.CONFIRMED || order.getStatus() == OrderStatus.COMPLETED) {
+            throw new InvalidRequestException("Order is already confirmed");
+        }
+        if (order.getStatus() == OrderStatus.CANCELLED || order.getStatus() == OrderStatus.REFUNDED) {
+            throw new InvalidRequestException("Order cannot be checked out in current state");
+        }
+        if (order.getOrderItems() == null || order.getOrderItems().isEmpty()) {
+            throw new InvalidRequestException("Order does not contain any items");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        if (isHoldExpired(order, now)) {
+            orderExpirationService.expireSingleOrderInNewTx(order.getId());
+            throw new InvalidRequestException("Reservation expired. Create a new order to continue.");
+        }
+
+        if (!paymentGateway.isStripeEnabled()) {
+            return CheckoutSessionResponse.builder()
+                    .provider("MOCK")
+                    .build();
+        }
+
+        // Reuse existing open Stripe checkout URL if user returns and clicks Pay again
+        if (order.getStatus() == OrderStatus.PENDING
+                && order.getExternalSessionId() != null
+                && order.getPaymentUrl() != null) {
+            return CheckoutSessionResponse.builder()
+                    .provider("STRIPE")
+                    .sessionId(order.getExternalSessionId())
+                    .checkoutUrl(order.getPaymentUrl())
+                    .build();
+        }
+
+        String base = frontendUrl.endsWith("/")
+                ? frontendUrl.substring(0, frontendUrl.length() - 1)
+                : frontendUrl;
+        String successUrl = base + "/orders/" + order.getId()
+                + "?payment=success&session_id={CHECKOUT_SESSION_ID}";
+        String cancelUrl = base + "/orders/" + order.getId() + "?payment=cancelled";
+
+        PaymentGateway.CheckoutSessionResult result =
+                paymentGateway.createCheckoutSession(order, successUrl, cancelUrl);
+
+        order.setStatus(OrderStatus.PENDING);
+        order.setPaymentProvider("STRIPE");
+        order.setExternalSessionId(result.sessionId());
+        order.setPaymentUrl(result.checkoutUrl());
+        orderRepository.save(order);
+
+        return CheckoutSessionResponse.builder()
+                .provider("STRIPE")
+                .sessionId(result.sessionId())
+                .checkoutUrl(result.checkoutUrl())
+                .build();
+    }
+
+    @Override
+    public OrderResponse verifyPayment(Long orderId, String sessionId, User user) {
+        OrderEntity order = orderRepository.findByIdAndUserForUpdate(orderId, user)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+
+        if (order.getStatus() == OrderStatus.CONFIRMED || order.getStatus() == OrderStatus.COMPLETED) {
+            return orderMapper.mapTo(order);
+        }
+        if (order.getStatus() == OrderStatus.CANCELLED || order.getStatus() == OrderStatus.REFUNDED) {
+            throw new InvalidRequestException("Order cannot be confirmed in current state");
+        }
+
+        String expectedSessionId = order.getExternalSessionId();
+        if (expectedSessionId == null || expectedSessionId.isBlank()) {
+            throw new InvalidRequestException("No active checkout session found for this order");
+        }
+        if (sessionId != null && !sessionId.isBlank() && !expectedSessionId.equals(sessionId.trim())) {
+            throw new InvalidRequestException("Checkout session does not match this order");
+        }
+
+        PaymentGateway.PaymentSessionStatus sessionStatus = paymentGateway.getSessionStatus(expectedSessionId);
+        if (!sessionStatus.isPaid()) {
+            return orderMapper.mapTo(order);
+        }
+
+        validatePaidAmount(order, sessionStatus);
+        return finalizeOrderAndIssueTickets(order, "STRIPE");
+    }
+
+    @Override
+    public void confirmPaidCheckoutSession(String sessionId) {
+        orderRepository.findByExternalSessionIdForUpdate(sessionId).ifPresent(order -> {
+            if (order.getStatus() == OrderStatus.CONFIRMED || order.getStatus() == OrderStatus.COMPLETED) {
+                return;
+            }
+            if (order.getStatus() == OrderStatus.CANCELLED || order.getStatus() == OrderStatus.REFUNDED) {
+                log.warn("Stripe webhook reported payment for cancelled order {}", order.getOrderNumber());
+                return;
+            }
+            PaymentGateway.PaymentSessionStatus status = paymentGateway.getSessionStatus(sessionId);
+            if (!status.isPaid()) {
+                log.warn("Stripe session {} is not marked paid; ignoring completion webhook", sessionId);
+                return;
+            }
+            validatePaidAmount(order, status);
+            finalizeOrderAndIssueTickets(order, "STRIPE");
+        });
+    }
+
+    @Override
+    public void expirePendingCheckoutSession(String sessionId) {
+        orderRepository.findByExternalSessionIdForUpdate(sessionId).ifPresent(order -> {
+            if (order.getStatus() == OrderStatus.PENDING || order.getStatus() == OrderStatus.DRAFT) {
+                releaseReservation(order);
+                order.setStatus(OrderStatus.CANCELLED);
+                order.setExpiresAt(null);
+                orderRepository.save(order);
+            }
+        });
+    }
+
+    @Override
     public OrderResponse confirmOrder(Long orderId, User user) {
+        if (paymentGateway != null && paymentGateway.isStripeEnabled()) {
+            throw new InvalidRequestException(
+                    "Direct confirmation is disabled. Please complete payment through Stripe checkout."
+            );
+        }
+
         orderExpirationService.expireDraftOrders();
 
         OrderEntity order = orderRepository.findByIdAndUserForUpdate(orderId, user)
@@ -137,11 +273,53 @@ public class OrderServiceImpl implements OrderService {
             throw new InvalidRequestException("Order does not contain any items");
         }
         LocalDateTime now = LocalDateTime.now();
-        if (isDraftExpired(order, now)) {
+        if (isHoldExpired(order, now)) {
             orderExpirationService.expireSingleOrderInNewTx(order.getId());
             throw new InvalidRequestException("Draft reservation expired. Create a new draft order.");
         }
 
+        return finalizeOrderAndIssueTickets(order, "MOCK");
+    }
+
+    @Override
+    public OrderResponse cancelOrder(Long orderId, User user) {
+        orderExpirationService.expireDraftOrders();
+
+        OrderEntity order = orderRepository.findByIdAndUserForUpdate(orderId, user)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+
+        if (order.getStatus() == OrderStatus.CONFIRMED ||
+                order.getStatus() == OrderStatus.COMPLETED ||
+                order.getStatus() == OrderStatus.REFUNDED) {
+            throw new InvalidRequestException("Confirmed/completed/refunded orders cannot be cancelled");
+        }
+
+        if (order.getStatus() == OrderStatus.DRAFT || order.getStatus() == OrderStatus.PENDING) {
+            releaseReservation(order);
+        }
+        order.setStatus(OrderStatus.CANCELLED);
+        order.setExpiresAt(null);
+        return orderMapper.mapTo(orderRepository.save(order));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<OrderResponse> getMyOrders(User user) {
+        return orderRepository.findByUserOrderByCreatedAtDesc(user)
+                .stream()
+                .map(orderMapper::mapTo)
+                .toList();
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public OrderResponse getMyOrderById(Long orderId, User user) {
+        OrderEntity order = orderRepository.findByIdAndUser(orderId, user)
+                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
+        return orderMapper.mapTo(order);
+    }
+
+    private OrderResponse finalizeOrderAndIssueTickets(OrderEntity order, String provider) {
         Map<Long, TicketTypeEntity> lockedById = lockTicketTypesForOrder(order);
         for (OrderItemEntity item : order.getOrderItems()) {
             TicketTypeEntity lockedType = lockedById.get(item.getTicketType().getId());
@@ -171,6 +349,8 @@ public class OrderServiceImpl implements OrderService {
 
         order.getTicketsOrdered().addAll(tickets);
         order.setStatus(OrderStatus.CONFIRMED);
+        order.setPaymentProvider(provider);
+        order.setPaidAt(LocalDateTime.now());
         order.setExpiresAt(null);
 
         ticketTypeRepository.saveAll(lockedById.values());
@@ -180,42 +360,11 @@ public class OrderServiceImpl implements OrderService {
         return orderMapper.mapTo(saved);
     }
 
-    @Override
-    public OrderResponse cancelOrder(Long orderId, User user) {
-        orderExpirationService.expireDraftOrders();
-
-        OrderEntity order = orderRepository.findByIdAndUserForUpdate(orderId, user)
-                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
-
-        if (order.getStatus() == OrderStatus.CONFIRMED ||
-                order.getStatus() == OrderStatus.COMPLETED ||
-                order.getStatus() == OrderStatus.REFUNDED) {
-            throw new InvalidRequestException("Confirmed/completed/refunded orders cannot be cancelled");
+    private void validatePaidAmount(OrderEntity order, PaymentGateway.PaymentSessionStatus status) {
+        long expectedMinor = StripePaymentGateway.toMinorUnits(order.getTotalAmount());
+        if (status.amountTotal() != null && status.amountTotal() != expectedMinor) {
+            throw new InvalidRequestException("Paid amount does not match order total");
         }
-
-        if (order.getStatus() == OrderStatus.DRAFT) {
-            releaseReservation(order);
-        }
-        order.setStatus(OrderStatus.CANCELLED);
-        order.setExpiresAt(null);
-        return orderMapper.mapTo(orderRepository.save(order));
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public List<OrderResponse> getMyOrders(User user) {
-        return orderRepository.findByUserOrderByCreatedAtDesc(user)
-                .stream()
-                .map(orderMapper::mapTo)
-                .toList();
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public OrderResponse getMyOrderById(Long orderId, User user) {
-        OrderEntity order = orderRepository.findByIdAndUser(orderId, user)
-                .orElseThrow(() -> new ResourceNotFoundException("Order not found"));
-        return orderMapper.mapTo(order);
     }
 
     private void releaseReservation(OrderEntity order) {
@@ -242,8 +391,8 @@ public class OrderServiceImpl implements OrderService {
                 .collect(Collectors.toMap(TicketTypeEntity::getId, tt -> tt));
     }
 
-    private boolean isDraftExpired(OrderEntity order, LocalDateTime now) {
-        return order.getStatus() == OrderStatus.DRAFT
+    private boolean isHoldExpired(OrderEntity order, LocalDateTime now) {
+        return (order.getStatus() == OrderStatus.DRAFT || order.getStatus() == OrderStatus.PENDING)
                 && order.getExpiresAt() != null
                 && order.getExpiresAt().isBefore(now);
     }

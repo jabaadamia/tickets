@@ -1,5 +1,6 @@
 package ge.ticketebi.ticketebi_backend.controllers;
 
+import ge.ticketebi.ticketebi_backend.domain.dto.CheckoutSessionResponse;
 import ge.ticketebi.ticketebi_backend.domain.dto.CreateOrderRequest;
 import ge.ticketebi.ticketebi_backend.domain.dto.OrderResponse;
 import ge.ticketebi.ticketebi_backend.domain.entities.User;
@@ -27,6 +28,23 @@ public class OrderController {
     ) {
         OrderResponse response = orderService.createDraftOrder(request, user);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @PostMapping("/{id}/checkout")
+    public ResponseEntity<CheckoutSessionResponse> createCheckoutSession(
+            @PathVariable Long id,
+            @AuthenticationPrincipal User user
+    ) {
+        return ResponseEntity.ok(orderService.createCheckoutSession(id, user));
+    }
+
+    @PostMapping("/{id}/verify-payment")
+    public ResponseEntity<OrderResponse> verifyPayment(
+            @PathVariable Long id,
+            @RequestParam(required = false) String sessionId,
+            @AuthenticationPrincipal User user
+    ) {
+        return ResponseEntity.ok(orderService.verifyPayment(id, sessionId, user));
     }
 
     @PostMapping("/{id}/confirm")

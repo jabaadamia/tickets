@@ -55,6 +55,18 @@ public class OrderEntity {
     @Column
     private LocalDateTime expiresAt;
 
+    @Column(name = "payment_provider", length = 32)
+    private String paymentProvider;
+
+    @Column(name = "external_session_id", unique = true)
+    private String externalSessionId;
+
+    @Column(name = "payment_url", columnDefinition = "TEXT")
+    private String paymentUrl;
+
+    @Column(name = "paid_at")
+    private LocalDateTime paidAt;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     @Builder.Default

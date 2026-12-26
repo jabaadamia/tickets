@@ -41,6 +41,10 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
     @Query("select o from OrderEntity o where o.id = :id")
     Optional<OrderEntity> findByIdForUpdate(@Param("id") Long id);
 
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from OrderEntity o where o.externalSessionId = :sessionId")
+    Optional<OrderEntity> findByExternalSessionIdForUpdate(@Param("sessionId") String sessionId);
+
     @Query("""
            select o from OrderEntity o
            left join fetch o.orderItems oi
@@ -59,6 +63,13 @@ public interface OrderRepository extends JpaRepository<OrderEntity, Long> {
     @Query("select o from OrderEntity o where o.status = :status and o.expiresAt < :now order by o.id asc")
     List<OrderEntity> findByStatusAndExpiresAtBeforeForUpdate(
             @Param("status") OrderStatus status,
+            @Param("now") LocalDateTime now
+    );
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select o from OrderEntity o where o.status in :statuses and o.expiresAt < :now order by o.id asc")
+    List<OrderEntity> findByStatusInAndExpiresAtBeforeForUpdate(
+            @Param("statuses") List<OrderStatus> statuses,
             @Param("now") LocalDateTime now
     );
 

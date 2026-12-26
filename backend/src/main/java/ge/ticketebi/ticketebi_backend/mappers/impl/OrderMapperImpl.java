@@ -39,7 +39,8 @@ public class OrderMapperImpl implements Mapper<OrderEntity, OrderResponse> {
 
         EventEntity event = resolveEvent(order);
         Long expiresInSeconds = null;
-        if (order.getStatus() == OrderStatus.DRAFT && order.getExpiresAt() != null) {
+        if ((order.getStatus() == OrderStatus.DRAFT || order.getStatus() == OrderStatus.PENDING)
+                && order.getExpiresAt() != null) {
             expiresInSeconds = Math.max(0L, Duration.between(LocalDateTime.now(), order.getExpiresAt()).getSeconds());
         }
 
@@ -54,6 +55,8 @@ public class OrderMapperImpl implements Mapper<OrderEntity, OrderResponse> {
                 .updatedAt(order.getUpdatedAt())
                 .expiresAt(order.getExpiresAt())
                 .expiresInSeconds(expiresInSeconds)
+                .paymentProvider(order.getPaymentProvider())
+                .paidAt(order.getPaidAt())
                 .eventId(event != null ? event.getId() : null)
                 .eventTitle(event != null ? event.getTitle() : null)
                 .eventDate(event != null ? event.getDate() : null)

@@ -11,6 +11,7 @@ public class PublicEndpointsConfig {
             "/api/auth/refresh-token",
             "/api/auth/resend-verification",
             "/api/auth/verify",
+            "/api/payments/stripe/webhook",
             "/oauth2/**",
             "/login/oauth2/**",
             "/events/**", // thumbnails

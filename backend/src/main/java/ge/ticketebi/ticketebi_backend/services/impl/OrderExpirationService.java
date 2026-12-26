@@ -26,17 +26,21 @@ public class OrderExpirationService {
     private final OrderRepository orderRepository;
     private final TicketTypeRepository ticketTypeRepository;
 
+    private static final List<OrderStatus> EXPIRABLE_STATUSES =
+            List.of(OrderStatus.DRAFT, OrderStatus.PENDING);
+
     @Scheduled(fixedDelayString = "${app.orders.cleanup-interval-ms:30000}")
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void expireDraftOrders() {
         LocalDateTime now = LocalDateTime.now();
-        List<OrderEntity> expiredDrafts = orderRepository.findByStatusAndExpiresAtBeforeForUpdate(OrderStatus.DRAFT, now);
+        List<OrderEntity> expiredDrafts = orderRepository.findByStatusInAndExpiresAtBeforeForUpdate(
+                EXPIRABLE_STATUSES, now);
         if (expiredDrafts.isEmpty()) {
             return;
         }
         int expiredCount = 0;
         for (OrderEntity order : expiredDrafts) {
-            if (order.getStatus() == OrderStatus.DRAFT
+            if (EXPIRABLE_STATUSES.contains(order.getStatus())
                     && order.getExpiresAt() != null
                     && order.getExpiresAt().isBefore(now)) {
                 releaseAndCancel(order);
@@ -44,7 +48,7 @@ public class OrderExpirationService {
             }
         }
         if (expiredCount > 0) {
-            log.info("Expired {} stale draft order(s)", expiredCount);
+            log.info("Expired {} stale unpaid order(s)", expiredCount);
         }
     }
 
@@ -52,7 +56,7 @@ public class OrderExpirationService {
     public void expireSingleOrderInNewTx(Long orderId) {
         orderRepository.findByIdForUpdate(orderId).ifPresent(order -> {
             LocalDateTime now = LocalDateTime.now();
-            if (order.getStatus() == OrderStatus.DRAFT
+            if (EXPIRABLE_STATUSES.contains(order.getStatus())
                     && order.getExpiresAt() != null
                     && order.getExpiresAt().isBefore(now)) {
                 releaseAndCancel(order);

@@ -26,6 +26,8 @@ public class OrderResponse {
     private LocalDateTime updatedAt;
     private LocalDateTime expiresAt;
     private Long expiresInSeconds;
+    private String paymentProvider;
+    private LocalDateTime paidAt;
     private Long eventId;
     private String eventTitle;
     private LocalDateTime eventDate;

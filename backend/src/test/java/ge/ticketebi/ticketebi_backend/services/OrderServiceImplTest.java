@@ -1,5 +1,6 @@
 package ge.ticketebi.ticketebi_backend.services;
 
+import ge.ticketebi.ticketebi_backend.domain.dto.CheckoutSessionResponse;
 import ge.ticketebi.ticketebi_backend.domain.dto.CreateOrderItemRequest;
 import ge.ticketebi.ticketebi_backend.domain.dto.CreateOrderRequest;
 import ge.ticketebi.ticketebi_backend.domain.dto.OrderResponse;
@@ -11,6 +12,7 @@ import ge.ticketebi.ticketebi_backend.repositories.OrderRepository;
 import ge.ticketebi.ticketebi_backend.repositories.TicketRepository;
 import ge.ticketebi.ticketebi_backend.repositories.TicketTypeRepository;
 import ge.ticketebi.ticketebi_backend.security.qr.QrTokenService;
+import ge.ticketebi.ticketebi_backend.services.PaymentGateway;
 import ge.ticketebi.ticketebi_backend.services.impl.OrderExpirationService;
 import ge.ticketebi.ticketebi_backend.services.impl.OrderServiceImpl;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,6 +44,7 @@ class OrderServiceImplTest {
     @Mock private QrTokenService qrTokenService;
     @Mock private ApplicationEventPublisher eventPublisher;
     @Mock private OrderExpirationService orderExpirationService;
+    @Mock private PaymentGateway paymentGateway;
     @Spy private OrderMapperImpl orderMapper = new OrderMapperImpl();
 
     @InjectMocks private OrderServiceImpl orderService;
@@ -324,5 +327,90 @@ class OrderServiceImplTest {
         assertThat(response.getStatus()).isEqualTo(OrderStatus.CANCELLED);
         assertThat(response.getExpiresAt()).isNull();
         assertThat(ticketType.getQuantityReserved()).isEqualTo(0);
+    }
+
+    @Test
+    void createCheckoutSession_shouldCreateStripeSessionAndMoveToPending() {
+        OrderItemEntity orderItem = OrderItemEntity.builder()
+                .ticketType(ticketType)
+                .quantity(2)
+                .unitPrice(ticketType.getPrice())
+                .lineTotal(new BigDecimal("30.00"))
+                .build();
+        OrderEntity order = OrderEntity.builder()
+                .id(901L)
+                .orderNumber("ORD-STRIPE1")
+                .status(OrderStatus.DRAFT)
+                .user(user)
+                .contactEmail("buyer@mail.com")
+                .subTotalAmount(new BigDecimal("30.00"))
+                .totalAmount(new BigDecimal("30.00"))
+                .expiresAt(LocalDateTime.now().plusMinutes(8))
+                .orderItems(List.of(orderItem))
+                .build();
+        orderItem.setOrder(order);
+
+        when(orderRepository.findByIdAndUserForUpdate(901L, user)).thenReturn(Optional.of(order));
+        when(paymentGateway.isStripeEnabled()).thenReturn(true);
+        when(paymentGateway.createCheckoutSession(eq(order), anyString(), anyString()))
+                .thenReturn(new PaymentGateway.CheckoutSessionResult("cs_test_123", "https://checkout.stripe.com/c/pay/cs_test_123"));
+
+        CheckoutSessionResponse res = orderService.createCheckoutSession(901L, user);
+
+        assertThat(res.getProvider()).isEqualTo("STRIPE");
+        assertThat(res.getSessionId()).isEqualTo("cs_test_123");
+        assertThat(res.getCheckoutUrl()).isEqualTo("https://checkout.stripe.com/c/pay/cs_test_123");
+        assertThat(order.getStatus()).isEqualTo(OrderStatus.PENDING);
+        assertThat(order.getExternalSessionId()).isEqualTo("cs_test_123");
+    }
+
+    @Test
+    void verifyPayment_shouldConfirmAndIssueTickets_whenPaidOnStripe() {
+        ticketType.setQuantityReserved(2);
+        OrderItemEntity orderItem = OrderItemEntity.builder()
+                .ticketType(ticketType)
+                .quantity(2)
+                .unitPrice(ticketType.getPrice())
+                .lineTotal(new BigDecimal("30.00"))
+                .build();
+        OrderEntity order = OrderEntity.builder()
+                .id(902L)
+                .orderNumber("ORD-STRIPE2")
+                .status(OrderStatus.PENDING)
+                .externalSessionId("cs_test_paid")
+                .user(user)
+                .contactEmail("buyer@mail.com")
+                .subTotalAmount(new BigDecimal("30.00"))
+                .totalAmount(new BigDecimal("30.00"))
+                .expiresAt(LocalDateTime.now().plusMinutes(5))
+                .orderItems(List.of(orderItem))
+                .build();
+        orderItem.setOrder(order);
+
+        when(orderRepository.findByIdAndUserForUpdate(902L, user)).thenReturn(Optional.of(order));
+        when(paymentGateway.getSessionStatus("cs_test_paid"))
+                .thenReturn(new PaymentGateway.PaymentSessionStatus("cs_test_paid", "complete", "paid", 3000L, "gel"));
+        when(ticketTypeRepository.findAllByIdInForUpdate(List.of(ticketType.getId())))
+                .thenReturn(List.of(ticketType));
+        when(qrTokenService.generateForTicket(any(TicketEntity.class))).thenReturn("qr-a", "qr-b");
+        when(orderRepository.save(any(OrderEntity.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        OrderResponse res = orderService.verifyPayment(902L, "cs_test_paid", user);
+
+        assertThat(res.getStatus()).isEqualTo(OrderStatus.CONFIRMED);
+        assertThat(res.getPaymentProvider()).isEqualTo("STRIPE");
+        assertThat(res.getPaidAt()).isNotNull();
+        assertThat(res.getTickets()).hasSize(2);
+        assertThat(ticketType.getQuantitySold()).isEqualTo(2);
+        assertThat(ticketType.getQuantityReserved()).isEqualTo(0);
+    }
+
+    @Test
+    void confirmOrder_shouldRejectDirectConfirm_whenStripeIsEnabled() {
+        when(paymentGateway.isStripeEnabled()).thenReturn(true);
+
+        assertThatThrownBy(() -> orderService.confirmOrder(600L, user))
+                .isInstanceOf(InvalidRequestException.class)
+                .hasMessageContaining("Direct confirmation is disabled");
     }
 }
