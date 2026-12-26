@@ -20,6 +20,7 @@ import {
 } from "@/lib/api/events";
 import { getErrorMessage } from "@/lib/api/client";
 import { formatCurrency, formatDate } from "@/lib/formatters";
+import { useAuth } from "@/context/AuthContext";
 import { Event, EventRequest, TicketTypeResponse } from "@/types";
 import EventEditorForm from "@/components/organizer/EventEditorForm";
 import { CoverUploadCard } from "@/components/organizer/CoverUploadCard";
@@ -33,6 +34,7 @@ type ManageTab = "tickets" | "details";
 export default function OrganizerEventManagePage() {
   const params = useParams<{ id: string }>();
   const router = useRouter();
+  const { username, isAdmin } = useAuth();
   const eventId = params.id;
 
   const [event, setEvent] = useState<Event | null>(null);
@@ -125,6 +127,37 @@ export default function OrganizerEventManagePage() {
             >
               Back to My Events
             </Link>
+          }
+        />
+      </div>
+    );
+  }
+
+  const canManage =
+    isAdmin || (username !== null && event.organizer?.username === username);
+
+  if (!canManage) {
+    return (
+      <div className="max-w-3xl mx-auto px-4 sm:px-6 py-16">
+        <EmptyState
+          icon={<Calendar className="h-6 w-6 text-destructive" aria-hidden="true" />}
+          title="You can’t manage this event"
+          description="Only the event’s organizer or an administrator can view sales analytics and edit settings for this event."
+          action={
+            <div className="flex flex-wrap items-center justify-center gap-2.5">
+              <Link
+                href="/organizer/events"
+                className={buttonClasses({ variant: "primary" })}
+              >
+                Back to My Events
+              </Link>
+              <Link
+                href={`/events/${event.id}`}
+                className={buttonClasses({ variant: "outline" })}
+              >
+                View Public Page
+              </Link>
+            </div>
           }
         />
       </div>
