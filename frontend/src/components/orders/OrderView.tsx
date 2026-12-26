@@ -643,7 +643,7 @@ export default function OrderView({ order: initialOrder }: OrderViewProps) {
         open={showCancelModal}
         title="Cancel this reservation?"
         description="Your held tickets will be released immediately so other attendees can book them."
-        confirmLabel="Cancel Reservation"
+        confirmLabel="Yes, Cancel Order"
         cancelLabel="Keep Hold"
         destructive
         isLoading={isCancelling}
