@@ -32,6 +32,7 @@ public class EventRequest {
     private LocalDateTime date;
 
     @Valid
+    @Builder.Default
     private Set<CategoryDto> categories = new HashSet<>();
 
     @NotNull(message = "Location is required")

@@ -34,6 +34,7 @@ public class User implements UserDetails {
     private String password;
 
     @Column(nullable = false)
+    @Builder.Default
     private boolean enabled = false;
 
     @Enumerated(EnumType.STRING)
@@ -52,15 +53,19 @@ public class User implements UserDetails {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
+    @Builder.Default
     private Role role = Role.CUSTOMER;
 
     @OneToMany(mappedBy = "organizer", cascade = CascadeType.ALL, orphanRemoval = true)
+    @Builder.Default
     private List<EventEntity> events = new ArrayList<>();
 
     @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)
+    @Builder.Default
     private List<RefreshToken> refreshTokens = new ArrayList<>();
 
     @OneToMany(mappedBy = "user", cascade = CascadeType.ALL, orphanRemoval = true)
+    @Builder.Default
     private List<VerificationToken> verificationTokens = new ArrayList<>();
 
     @Override

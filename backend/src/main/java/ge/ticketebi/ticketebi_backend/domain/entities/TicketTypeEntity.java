@@ -2,17 +2,15 @@ package ge.ticketebi.ticketebi_backend.domain.entities;
 
 import jakarta.persistence.*;
 import jakarta.validation.constraints.*;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 import org.hibernate.annotations.OnDelete;
 import org.hibernate.annotations.OnDeleteAction;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
-@Data
+@Getter
+@Setter
 @AllArgsConstructor
 @NoArgsConstructor
 @Builder
@@ -42,14 +40,17 @@ public class TicketTypeEntity {
 
     @Column(nullable = false)
     @Min(value = 0)
+    @Builder.Default
     private Integer quantityReserved = 0;
 
     @Column(nullable = false)
     @Min(value = 0)
+    @Builder.Default
     private Integer quantitySold = 0;
 
     @Column(nullable = false)
     @Min(value = 1)
+    @Builder.Default
     private Integer maxPurchase = 10;
 
     @Column(nullable = false)

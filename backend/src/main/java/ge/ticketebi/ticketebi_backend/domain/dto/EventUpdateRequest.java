@@ -26,6 +26,7 @@ public class EventUpdateRequest {
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm")
     private LocalDateTime date;
 
+    @Builder.Default
     private Set<CategoryDto> categories = new HashSet<>();
 
     @Valid

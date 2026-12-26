@@ -2,15 +2,13 @@ package ge.ticketebi.ticketebi_backend.domain.entities;
 
 import jakarta.persistence.*;
 import jakarta.validation.constraints.Size;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.time.LocalDateTime;
 
-@Data
+@Getter
+@Setter
 @AllArgsConstructor
 @NoArgsConstructor
 @Builder
@@ -51,6 +49,7 @@ public class TicketEntity {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
+    @Builder.Default
     private TicketStatus status = TicketStatus.VALID;
 
     @Column
@@ -66,10 +65,6 @@ public class TicketEntity {
         }
         this.status = TicketStatus.USED;
         this.checkedInAt = LocalDateTime.now();
-    }
-
-    public String generateTicketNumber(Long eventId, Long typeId, Long number) {
-        return String.format("T%d-%d-%d", eventId, typeId, number);
     }
 
 }

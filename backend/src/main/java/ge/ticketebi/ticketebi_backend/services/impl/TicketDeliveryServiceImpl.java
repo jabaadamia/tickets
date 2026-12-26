@@ -12,8 +12,9 @@ import org.springframework.core.io.ByteArrayResource;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
@@ -28,65 +29,110 @@ public class TicketDeliveryServiceImpl implements TicketDeliveryService {
     private final TicketRepository ticketRepository;
     private final JavaMailSender mailSender;
     private final QrImageService qrImageService;
+    private final TransactionTemplate transactionTemplate;
 
     @Value("${spring.mail.username:no-reply@ticketebi.local}")
     private String fromEmail;
 
-    @Override
-    @Transactional(readOnly = true)
-    public void sendOrderTickets(Long orderId) {
-        OrderEntity order = orderRepository.findById(orderId)
-                .orElseThrow(() -> new IllegalStateException("Order not found for ticket delivery: " + orderId));
+    private record TicketSnapshot(
+            String ticketNumber,
+            String qrCode,
+            String ticketTypeName,
+            BigDecimal price,
+            String seatInfo
+    ) {}
 
-        List<TicketEntity> tickets = ticketRepository.findByOrder(order);
-        if (tickets.isEmpty()) {
+    private record DeliverySnapshot(
+            String orderNumber,
+            String contactEmail,
+            BigDecimal totalAmount,
+            String eventTitle,
+            String eventDate,
+            List<TicketSnapshot> tickets
+    ) {}
+
+    @Override
+    public void sendOrderTickets(Long orderId) {
+        // Load required fields inside a short read-only transaction so DB connections
+        // are released before QR generation and SMTP network I/O.
+        DeliverySnapshot snapshot = transactionTemplate.execute(status -> {
+            status.setRollbackOnly();
+            OrderEntity order = orderRepository.findById(orderId)
+                    .orElseThrow(() -> new IllegalStateException("Order not found for ticket delivery: " + orderId));
+
+            List<TicketEntity> tickets = ticketRepository.findByOrder(order);
+            if (tickets.isEmpty()) {
+                return null;
+            }
+
+            TicketEntity firstTicket = tickets.getFirst();
+            String eventTitle = firstTicket.getTicketType().getEvent().getTitle();
+            String eventDate = firstTicket.getTicketType().getEvent().getDate().format(EVENT_DATE_FORMATTER);
+
+            List<TicketSnapshot> ticketSnapshots = tickets.stream()
+                    .map(t -> new TicketSnapshot(
+                            t.getTicketNumber(),
+                            t.getQrCode(),
+                            t.getTicketType().getName(),
+                            t.getTicketType().getPrice(),
+                            t.getSeatInfo()
+                    ))
+                    .toList();
+
+            return new DeliverySnapshot(
+                    order.getOrderNumber(),
+                    order.getContactEmail(),
+                    order.getTotalAmount(),
+                    eventTitle,
+                    eventDate,
+                    ticketSnapshots
+            );
+        });
+
+        if (snapshot == null) {
             return;
         }
-
-        TicketEntity firstTicket = tickets.getFirst();
-        String eventTitle = firstTicket.getTicketType().getEvent().getTitle();
-        String eventDate = firstTicket.getTicketType().getEvent().getDate().format(EVENT_DATE_FORMATTER);
 
         try {
             var message = mailSender.createMimeMessage();
             var helper = new MimeMessageHelper(message, true, StandardCharsets.UTF_8.name());
             helper.setFrom(fromEmail);
-            helper.setTo(order.getContactEmail());
-            helper.setSubject("Your tickets for order " + order.getOrderNumber());
-            helper.setText(buildBody(order, tickets, eventTitle, eventDate), false);
+            helper.setTo(snapshot.contactEmail());
+            helper.setSubject("Your tickets for order " + snapshot.orderNumber());
+            helper.setText(buildBody(snapshot), false);
 
-            for (TicketEntity ticket : tickets) {
-                byte[] qrPng = qrImageService.generatePng(ticket.getQrCode(), 360);
+            for (TicketSnapshot ticket : snapshot.tickets()) {
+                byte[] qrPng = qrImageService.generatePng(ticket.qrCode(), 360);
                 helper.addAttachment(
-                        "ticket-" + ticket.getTicketNumber() + ".png",
+                        "ticket-" + ticket.ticketNumber() + ".png",
                         new ByteArrayResource(qrPng)
                 );
             }
 
             mailSender.send(message);
         } catch (Exception ex) {
-            throw new IllegalStateException("Failed to deliver tickets for order " + order.getOrderNumber(), ex);
+            throw new IllegalStateException("Failed to deliver tickets for order " + snapshot.orderNumber(), ex);
         }
     }
 
-    private String buildBody(OrderEntity order, List<TicketEntity> tickets, String eventTitle, String eventDate) {
+    private String buildBody(DeliverySnapshot snapshot) {
         StringBuilder builder = new StringBuilder();
         builder.append("Hello,\n\n");
         builder.append("Your order has been confirmed.\n\n");
-        builder.append("Order: ").append(order.getOrderNumber()).append('\n');
-        builder.append("Event: ").append(eventTitle).append('\n');
-        builder.append("Date: ").append(eventDate).append("\n\n");
-        builder.append("Total: ").append(order.getTotalAmount()).append("\n\n");
+        builder.append("Order: ").append(snapshot.orderNumber()).append('\n');
+        builder.append("Event: ").append(snapshot.eventTitle()).append('\n');
+        builder.append("Date: ").append(snapshot.eventDate()).append("\n\n");
+        builder.append("Total: ").append(snapshot.totalAmount()).append(" GEL\n\n");
         builder.append("Tickets:\n");
         int index = 1;
-        for (TicketEntity ticket : tickets) {
-            String seatInfo = ticket.getSeatInfo() == null || ticket.getSeatInfo().isBlank()
+        for (TicketSnapshot ticket : snapshot.tickets()) {
+            String seatInfo = ticket.seatInfo() == null || ticket.seatInfo().isBlank()
                     ? "N/A"
-                    : ticket.getSeatInfo();
+                    : ticket.seatInfo();
             builder.append(index++).append(". ")
-                    .append("Number: ").append(ticket.getTicketNumber())
-                    .append(" | Type: ").append(ticket.getTicketType().getName())
-                    .append(" | Price: ").append(ticket.getTicketType().getPrice())
+                    .append("Number: ").append(ticket.ticketNumber())
+                    .append(" | Type: ").append(ticket.ticketTypeName())
+                    .append(" | Price: ").append(ticket.price())
                     .append(" | Seat: ").append(seatInfo)
                     .append('\n');
         }

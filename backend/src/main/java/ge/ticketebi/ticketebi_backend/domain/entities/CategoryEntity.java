@@ -1,15 +1,13 @@
 package ge.ticketebi.ticketebi_backend.domain.entities;
 
 import jakarta.persistence.*;
-import lombok.AllArgsConstructor;
-import lombok.Builder;
-import lombok.Data;
-import lombok.NoArgsConstructor;
+import lombok.*;
 
 import java.util.HashSet;
 import java.util.Set;
 
-@Data
+@Getter
+@Setter
 @AllArgsConstructor
 @NoArgsConstructor
 @Builder
@@ -25,6 +23,7 @@ public class CategoryEntity {
     private String name;
 
     @ManyToMany(mappedBy = "categories")
+    @Builder.Default
     private Set<EventEntity> events = new HashSet<>();
 
     @Override
