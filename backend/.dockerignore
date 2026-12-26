@@ -1,0 +1,11 @@
+target/
+uploads/
+.env
+.env.*
+.idea/
+.settings/
+.classpath
+.project
+.factorypath
+*.iml
+.DS_Store

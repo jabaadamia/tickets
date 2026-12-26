@@ -6,6 +6,8 @@ services:
     volumes:
       - ./backend:/app
       - ~/.m2:/root/.m2
+    environment:
+      SPRING_PROFILES_ACTIVE: dev
     command: >
       mvn -Dspring-boot.run.jvmArguments="-agentlib:jdwp=transport=dt_socket,server=y,suspend=n,address=*:5005"
       spring-boot:run
@@ -20,6 +22,7 @@ services:
     volumes:
       - ./frontend:/app
       - /app/node_modules
+      - /app/.next
     environment:
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
       NEXT_PUBLIC_BASE_URL: ${NEXT_PUBLIC_BASE_URL}
